@@ -173,6 +173,8 @@ describe('saved properties (FR13)', () => {
     expect(await status(student.client, listingId)).toEqual({ code: 'OK', data: { saved: true } });
     expect(await status(otherStudent.client, listingId, { student_id: student.id })).toEqual({ code: 'OK', data: { saved: false } });
     expect((await status(student.client, draftId)).code).toBe('NOT_FOUND');
+    expect((await status(student.client, 'not-a-uuid')).code).toBe('INVALID_INPUT');
+    expect((await call(student.client, 'tinir_read', 'saved_listing_status')).code).toBe('INVALID_INPUT');
     expect((await setSaved(student.client, draftId, true)).code).toBe('NOT_FOUND');
   });
 

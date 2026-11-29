@@ -40,6 +40,9 @@ begin
      select * from app_private.listings where owner_id=who order by created_at desc,id limit page_size offset (page_no-1)*page_size) x;
  elsif operation='saved_listing_status' then
    perform app_private.actor('student');
+   if not coalesce(pg_catalog.pg_input_is_valid(args->>'id','uuid'),false) then
+     perform app_private.fail('INVALID_INPUT','A valid listing ID is required.');
+   end if;
    select * into record_listing from app_private.listings where id=(args->>'id')::uuid and status='published';
    if record_listing.id is null then perform app_private.fail('NOT_FOUND','Listing not found.'); end if;
    return jsonb_build_object('saved',exists(

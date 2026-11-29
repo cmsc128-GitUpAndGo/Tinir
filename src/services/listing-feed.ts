@@ -8,19 +8,20 @@ export interface FeedState<T extends { id: string } = Listing> {
   /** Last page successfully loaded; 0 before the first response. */
   page: number;
   hasMore: boolean;
-  status: 'loading' | 'ready' | 'refreshing' | 'loading-more' | 'error';
+  status: FeedMode | 'ready' | 'error';
   error: string | null;
   /** The request that produced `error`, so a retry repeats it rather than guessing from the items shown. */
   failed: FeedMode | null;
 }
 
-export type FeedMode = 'loading' | 'refreshing' | 'loading-more';
+export type FeedMode = 'loading' | 'refreshing' | 'loading-more' | 'revalidating';
 
 export const initialFeed: FeedState<never> = { items: [], page: 0, hasMore: true, status: 'loading', error: null, failed: null };
 
 export type FeedAction<T extends { id: string } = Listing> =
   | { type: 'start'; mode: FeedMode }
   | { type: 'page'; page: Page<T> }
+  | { type: 'replace-pages'; pages: Page<T>[] }
   | { type: 'fail'; message: string };
 
 export function feedReducer<T extends { id: string }>(state: FeedState<T>, action: FeedAction<T>): FeedState<T> {
@@ -39,6 +40,24 @@ export function feedReducer<T extends { id: string }>(state: FeedState<T>, actio
         page,
         // The API has no total count, so a short page marks the end.
         hasMore: items.length === page_size,
+        status: 'ready',
+        error: null,
+        failed: null,
+      };
+    }
+    case 'replace-pages': {
+      const last = action.pages.at(-1);
+      if (!last) return state;
+      const items = new Map<string, T>();
+      for (const page of action.pages) {
+        for (const item of page.items) {
+          if (!items.has(item.id)) items.set(item.id, item);
+        }
+      }
+      return {
+        items: [...items.values()],
+        page: last.page,
+        hasMore: last.items.length === last.page_size,
         status: 'ready',
         error: null,
         failed: null,

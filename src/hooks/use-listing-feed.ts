@@ -35,15 +35,29 @@ export function usePagedFeed<T extends { id: string }>(
   const load = useCallback(async (mode: Mode) => {
     // Refresh may supersede a page load; a second page load waits for the first.
     if (mode === 'loading-more' && inFlight.current) return;
-    const page = nextPage(latest.current, mode);
+    const current = latest.current;
+    const page = nextPage(current, mode);
     if (page === null) return;
+    const throughPage = mode === 'revalidating' ? Math.max(1, current.page) : page;
     const id = ++request.current;
     inFlight.current = mode;
     dispatch({ type: 'start', mode });
     try {
       if (!isBackendConfigured()) throw new Error('not configured');
-      const result = await fetchPage({ page, page_size: FEED_PAGE_SIZE });
-      if (id === request.current) dispatch({ type: 'page', page: result });
+      if (mode === 'revalidating') {
+        const pages: Page<T>[] = [];
+        for (let number = page; number <= throughPage; number++) {
+          const result = await fetchPage({ page: number, page_size: FEED_PAGE_SIZE });
+          if (id !== request.current) return;
+          pages.push(result);
+          if (result.items.length < result.page_size) break;
+        }
+        // Replace the loaded range together so the list never drops to page 1 between requests.
+        dispatch({ type: 'replace-pages', pages });
+      } else {
+        const result = await fetchPage({ page, page_size: FEED_PAGE_SIZE });
+        if (id === request.current) dispatch({ type: 'page', page: result });
+      }
     } catch (error) {
       if (id !== request.current) return;
       const message = isBackendConfigured()
@@ -60,7 +74,7 @@ export function usePagedFeed<T extends { id: string }>(
   }, [load, refreshOnFocus]);
 
   useFocusEffect(useCallback(() => {
-    if (refreshOnFocus) void load(latest.current.page ? 'refreshing' : 'loading');
+    if (refreshOnFocus) void load(latest.current.page ? 'revalidating' : 'loading');
   }, [load, refreshOnFocus]));
 
   return {

@@ -33,6 +33,27 @@ describe('listing feed pagination (FR1)', () => {
     expect(nextPage(state, 'refreshing')).toBe(1);
   });
 
+  it('keeps loaded pages during background revalidation and replaces them together', () => {
+    let state = feedReducer(initialFeed, { type: 'page', page: { items: [listing('a'), listing('b')], page: 1, page_size: 2 } });
+    state = feedReducer(state, { type: 'page', page: { items: [listing('c'), listing('d')], page: 2, page_size: 2 } });
+    state = feedReducer(state, { type: 'start', mode: 'revalidating' });
+    expect(ids(state)).toEqual(['a', 'b', 'c', 'd']);
+    expect(state.page).toBe(2);
+
+    const failed = feedReducer(state, { type: 'fail', message: 'offline' });
+    expect(ids(failed)).toEqual(ids(state));
+    expect(retryMode(failed)).toBe('revalidating');
+    expect(feedFailure(failed)).toBe('refresh');
+
+    state = feedReducer(state, { type: 'replace-pages', pages: [
+      { items: [listing('b'), listing('c')], page: 1, page_size: 2 },
+      { items: [listing('d')], page: 2, page_size: 2 },
+    ] });
+    expect(ids(state)).toEqual(['b', 'c', 'd']);
+    expect(state.page).toBe(2);
+    expect(state.hasMore).toBe(false);
+  });
+
   it('keeps loaded items on failure and blocks duplicate page loads', () => {
     let state = feedReducer(initialFeed, { type: 'page', page: { items: [listing('a')], page: 1, page_size: 1 } });
     state = feedReducer(state, { type: 'start', mode: 'loading-more' });

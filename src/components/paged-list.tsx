@@ -35,6 +35,8 @@ export function PagedList<T extends { id: string }>({ feed, header, renderItem, 
   // Fixed widths keep a lone last card the same size as its row neighbours.
   const cardWidth = (Math.min(width, MaxContentWidth) - Spacing.three * (columns + 1)) / columns;
   const firstLoad = feed.items.length === 0;
+  const revalidating = feed.status === 'revalidating';
+  const showingResults = feed.status === 'ready' || revalidating;
   const failure = feedFailure(feed);
 
   return (
@@ -71,9 +73,9 @@ export function PagedList<T extends { id: string }>({ feed, header, renderItem, 
           firstLoad ? (
             <ListMessage
               busy={feed.status === 'loading' || feed.status === 'refreshing'}
-              title={feed.status === 'error' ? `Couldn’t load ${noun}` : feed.status === 'ready' ? empty.title : `Loading ${noun}…`}
-              body={feed.status === 'error' ? feed.error : feed.status === 'ready' ? empty.body : null}
-              action={feed.status === 'error' ? { label: 'Try again', onPress: feed.retry } : feed.status === 'ready' ? empty.action : undefined}
+              title={feed.status === 'error' ? `Couldn’t load ${noun}` : showingResults ? empty.title : `Loading ${noun}…`}
+              body={feed.status === 'error' ? feed.error : showingResults ? empty.body : null}
+              action={feed.status === 'error' ? { label: 'Try again', onPress: feed.retry } : showingResults ? empty.action : undefined}
             />
           ) : undefined
         }
@@ -84,8 +86,8 @@ export function PagedList<T extends { id: string }>({ feed, header, renderItem, 
               {failure === 'more' && (
                 <ListMessage title={`Couldn’t load more ${noun}`} body={feed.error} action={{ label: 'Try again', onPress: feed.retry }} />
               )}
-              {feed.status === 'ready' && feed.hasMore && <ListButton label="Load more" onPress={feed.loadMore} />}
-              {feed.status === 'ready' && !feed.hasMore && (
+              {showingResults && feed.hasMore && <ListButton label="Load more" onPress={feed.loadMore} disabled={revalidating} />}
+              {showingResults && !feed.hasMore && (
                 <ThemedText type="small" themeColor="textSecondary">You’ve seen all {feed.items.length} {noun}.</ThemedText>
               )}
             </View>
@@ -114,9 +116,10 @@ function ListMessage({ title, body, busy, action }: {
   );
 }
 
-function ListButton({ label, onPress }: { label: string; onPress: () => void }) {
+function ListButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
+    <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled} accessibilityState={{ disabled }}
+      style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
       <ThemedView type="backgroundSelected" style={styles.buttonInner}>
         <ThemedText type="smallBold">{label}</ThemedText>
       </ThemedView>

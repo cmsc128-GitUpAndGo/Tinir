@@ -92,6 +92,12 @@ Owner flow: create internal draft → upload at least one photo → publish → 
 
 Verification callback: native `tinir://auth/callback`, web `/auth/callback`. PKCE confirmation must finish in the browser/device that initiated signup. On web it can open a new tab: only the temporary PKCE verifier is shared through localStorage; session tokens remain in per-tab sessionStorage. Test emails are captured locally; successful local verification does not prove hosted SMTP or handset delivery.
 
+### Credentials and transport (NFR3, NFR4)
+
+[Supabase Auth stores salted bcrypt password hashes](https://supabase.com/docs/guides/auth/password-security) in its managed `auth.users` schema. Tinir keeps a profile reference and the fields described in the registration notice. It does not copy passwords or hashes into application tables. Local Auth requires an email confirmation and a password of at least eight characters containing letters and digits. Confirm the corresponding settings on the hosted project. The local login integration test checks the hash format inside PostgreSQL and confirms the hash and plaintext password are absent from session user and profile responses without printing credentials.
+
+For a release, record the HTTPS origins used for the Expo web app, Supabase Auth and REST/RPC, Edge media functions, Storage signed image URLs, and the web verification callback. The native `tinir://auth/callback` opens the installed app and does not make an HTTP request. Open a fresh session and inspect redacted network evidence for listing reads, signup/verification, and image upload and display. Check that each network hop uses HTTPS, plain HTTP entry points redirect or reject before serving application content, and the browser reports no mixed content. Redact request headers, verification URLs with tokens or codes, signed image query strings, and personal data. Web session tokens use per-tab session storage and native session tokens use SecureStore. The development server and local Supabase HTTP URLs apply only to development.
+
 ## Configure campus and semester reference data
 
 These are operator-controlled reference tables, not client-writable APIs. After confirming the real reference point/dates with the team, insert them through a reviewed SQL migration. Do not copy synthetic integration-test coordinates into production.
@@ -110,9 +116,11 @@ npm run backend:restore-check
 
 Dumps include application and Supabase Auth schemas and data, compressed under `~/.local/share/tinir/backups` with directory mode 0700/file mode 0600. They contain sensitive account data: protect the folder, never commit or upload dumps, and agree a retention policy. Image object bytes are **not included**; hosted media needs a separate recovery plan.
 
-The restore check loads the latest backup into a separate temporary database, verifies representative table counts, and drops only that temporary database. It never restores over the app database. Keep local passwords out of command history and use the helper rather than embedding credentials in commands.
+The restore check loads the latest complete backup into a separate temporary database, compares Auth account, profile, listing, inquiry, and bookmark row counts with the snapshot, then drops the temporary database. Use `npm run backend:restore-check -- <path-to-backup.sql.gz>` to verify a specific file. This verifies data in the included schemas. The local dump excludes the public RPC definitions, hosted configuration, and Storage object bytes.
 
 Example daily user-service/timer units are in `scripts/backend/systemd/`. Set their absolute repository/Node paths, install them under `~/.config/systemd/user/`, then enable the timer with `systemctl --user enable --now tinir-backup.timer`. They are **not installed automatically**. The local stack must be running for a dump to succeed; inspect timer failures rather than claiming daily backups merely because a unit file exists.
+
+For hosted release acceptance (NFR9), confirm the database plan and a maintenance owner. [Supabase's managed backups](https://supabase.com/docs/guides/platform/backups) run daily on Pro, Team, and Enterprise. If the selected plan lacks a daily backup, agree on a daily scheduled export and protected storage before release. Record the most recent successful backup time, the approved retention period, restore access, and how Storage objects will be recovered. Validate a restore to a [separate test project or database](https://supabase.com/docs/guides/platform/clone-project) with representative account, listing, inquiry, and bookmark data. Attach a redacted summary of the schedule and restore results to #30. The local check alone does not verify a hosted schedule or media recovery.
 
 ## Link a hosted project later
 

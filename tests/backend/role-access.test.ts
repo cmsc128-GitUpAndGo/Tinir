@@ -90,7 +90,7 @@ describe('guest (FR5)', () => {
     expect(detail.data).not.toHaveProperty('owner_contact');
   });
   it('is denied every private read', async () => {
-    for (const operation of ['profile', 'saved_listings', 'saved_listing_status', 'student_inquiries', 'owner_inquiries', 'owner_listings']) {
+    for (const operation of ['profile', 'saved_listings', 'saved_listing_status', 'student_inquiries', 'owner_inquiries', 'owner_listings', 'reminders', 'distance']) {
       expect((await call(guest, 'tinir_read', operation)).code, operation).toBe('UNAUTHENTICATED');
     }
   });
@@ -135,7 +135,9 @@ describe('property owner (FR5)', () => {
     expect(sql(`SELECT status FROM app_private.inquiries WHERE id='${inquiryId}'`)).toBe('pending');
   });
   it('can decide inquiries on their own listing', async () => {
-    expect((await call(owner.client, 'tinir_write', 'update_inquiry', { id: inquiryId, mark_read: true })).code).toBe('OK');
+    const result = await call(owner.client, 'tinir_write', 'update_inquiry', { id: inquiryId, status: 'accepted' });
+    expect(result).toMatchObject({ code: 'OK', data: { id: inquiryId, status: 'accepted' } });
+    expect(sql(`SELECT status FROM app_private.inquiries WHERE id='${inquiryId}'`)).toBe('accepted');
   });
   it('is denied student reads and writes', async () => {
     expect((await call(owner.client, 'tinir_read', 'saved_listings')).code).toBe('FORBIDDEN');

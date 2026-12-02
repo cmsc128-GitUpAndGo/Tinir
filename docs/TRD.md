@@ -141,6 +141,25 @@ Input limit: **5 MiB** and **8 million decoded pixels**, at most ten reserved/re
 
 JSON `{operation: 'read', id}` returns a visibility-checked signed URL with 60-second expiry. An already-issued URL can remain valid until expiry after archiving; subsequent guest URL requests are denied. `{operation: 'delete', listing_id, id}` removes authorized metadata and the object; storage-cleanup failures are reported without re-exposing the photo.
 
+### 4.4 Authorization matrix (NFR5, NFR8)
+
+| Operation | Guest | Signed in, email unverified | Verified student | Verified owner |
+|---|---|---|---|---|
+| Browse and read listings | Published public fields | Published fields; owner contact on detail | Published fields; owner contact on detail | Published fields; owner contact on detail |
+| Read current profile | Denied | Own account | Own account | Own account |
+| List and manage listings | Denied | Denied | Denied | Own listings, including drafts and archives |
+| Read ready photos | Published listings | Published listings; owners can also read photos for their own listings | Published listings | Published listings and own listings |
+| Upload and delete listing photos | Denied | Denied | Denied | Own listings and matching photo IDs |
+| Send an inquiry or read sent inquiries | Denied | Denied | May inquire on published listings; own inquiry history | Denied |
+| Read, mark read, or decide received inquiries | Denied | Denied | Denied | Inquiries on own listings only |
+| Save or unsave a listing; read saved status or history | Denied | Denied | Own saved records; only published listings can be newly saved or shown | Denied |
+| Calculate campus distance | Denied | Denied | Published listings only | Denied |
+| Read reminders and reconfirm listings | Denied | Denied | Denied | Own published listings only |
+
+The detail response includes an allowlisted owner name, phone number and email only for a live signed-in session. The client derives `tel:` and `mailto:` links from these same fields. Those fields and links stay out of discovery, metadata and the app’s persisted session storage. A hidden amount and billing period are available only through the listing owner’s management view. Authentication and email verification are evaluated separately.
+
+`tests/backend/role-access.test.ts` exercises the gateways using Guest, Student A/B, Owner A/B and a signed-in unverified identity. Inquiries, listing detail, session revocation, media and reminder suites cover the matching record-level checks. Browser and native screens have separate verification.
+
 ## 5. Confirmed Product Rules
 
 - Guests see published listings and disclosed prices, with no owner contacts. Authenticated detail views may include owner contacts. Private prices are omitted for **all non-owners**, not returned as hidden numeric fields.

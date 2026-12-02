@@ -1,5 +1,4 @@
-import { Link, router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef } from 'react';
+import { Link, router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Notice } from '@/components/form';
@@ -18,20 +17,14 @@ const BADGE: Record<Inquiry['status'], string> = { pending: '#B54708', accepted:
 
 /** Students see inquiries they sent (FR8); owners see inquiries on their own listings (FR5). */
 export default function InquiriesScreen() {
-  return <RoleGate area="inquiries">{(profile) => <InquiryList key={profile.role} role={profile.role} />}</RoleGate>;
+  return <RoleGate area="inquiries">{(profile) => <InquiryList key={profile.id} role={profile.role} />}</RoleGate>;
 }
 
 function InquiryList({ role }: { role: Role }) {
-  const feed = usePagedFeed(role === 'owner' ? inquiries.received : inquiries.sent);
+  // Recheck stored decisions when returning to the screen, preserving the loaded pages.
+  const feed = usePagedFeed(role === 'owner' ? inquiries.received : inquiries.sent, { refreshOnFocus: true });
   const owner = role === 'owner';
-  // Decisions are stored on the server; coming back to the tab fetches them again (FR8). The first focus
-  // is the initial load, which the feed already makes.
-  const focused = useRef(false);
   const { refresh } = feed;
-  useFocusEffect(useCallback(() => {
-    if (focused.current) refresh();
-    focused.current = true;
-  }, [refresh]));
 
   return (
     <PagedList

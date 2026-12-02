@@ -156,6 +156,8 @@ describe('Supabase backend FR1–FR14 / NFR4–NFR8', () => {
     act(student);expect(await listings.distance(hiddenId,campusId)).toMatchObject({distance_km:0,method:'straight_line'});
     expect(await listings.distance(hiddenId,randomUUID())).toMatchObject({distance_km:null,reason:'CAMPUS_NOT_CONFIGURED'});
     expect(Number(sql('SELECT app_private.distance_km(0,0,0,1)'))).toBeCloseTo(111.19,1);
+    act(guest);await expect(listings.distance(hiddenId,campusId)).rejects.toMatchObject({error:{code:'UNAUTHENTICATED'}});
+    act(owner);await expect(listings.distance(hiddenId,campusId)).rejects.toMatchObject({error:{code:'FORBIDDEN'}});
     act(owner);await expect(listings.update(hiddenId,{latitude:91})).rejects.toMatchObject({error:{code:'INVALID_INPUT'}});
   });
   it('generates reminders once per semester and permits only the owning owner to reconfirm', async () => {
@@ -199,6 +201,7 @@ describe('Supabase backend FR1–FR14 / NFR4–NFR8', () => {
     expect((await savedListings.list()).items.some(x=>x.id===visibleId)).toBe(false);
     await expect(listings.get(visibleId)).rejects.toMatchObject({error:{code:'NOT_FOUND'}});
     await expect(savedListings.set(visibleId,true)).rejects.toMatchObject({error:{code:'NOT_FOUND'}});
+    await expect(listings.distance(visibleId,campusId)).rejects.toMatchObject({error:{code:'NOT_FOUND'}});
   });
   it('counts failed direct RPC attempts while rolling back operation writes', async () => {
     const probe = await account('student');

@@ -16,6 +16,7 @@ export default function PrivacyScreen() {
         <Item>Whether you are a Student or a Property Owner.</Item>
         <Item>A contact number: required for property owners, optional for students.</Item>
         <Item>Your college or program: optional, and only for students.</Item>
+        <Item>When you use Tinir, we store the listings, saved properties, or inquiries you create.</Item>
       </Section>
 
       <Section title="Why we collect it">
@@ -30,7 +31,11 @@ export default function PrivacyScreen() {
           guests.
         </Item>
         <Item>An inquiry you send is visible only to you and the owner of that listing.</Item>
-        <Item>Your password is never shown to anyone, and other details are not shared outside Tinir.</Item>
+        <Item>Supabase processes sign-in, stores account and listing data, and stores listing photos. Verification emails are sent to the address you provide.</Item>
+      </Section>
+
+      <Section title="Your data rights">
+        <Item>You can request access to your personal data or ask for inaccurate information to be corrected. You may also have the right to object to processing or request deletion under the Philippine Data Privacy Act.</Item>
       </Section>
 
       <Section title="Terms">

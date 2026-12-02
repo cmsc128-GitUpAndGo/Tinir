@@ -105,7 +105,7 @@ function ListingBody({ listing }: { listing: ListingDetail }) {
 
       <Section title="Location">
         <ThemedText selectable>{listing.address}</ThemedText>
-        <CampusDistance listingId={listing.id} />
+        <CampusDistance listing={listing} />
         {map ? (
           <ExternalLink href={map} accessibilityRole="link" accessibilityHint="Opens a map in your browser">
             <ThemedText type="linkPrimary">Open in maps</ThemedText>

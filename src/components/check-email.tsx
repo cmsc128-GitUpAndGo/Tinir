@@ -44,7 +44,7 @@ export function CheckEmail({ email, delivery = 'sent', next = null }: { email: s
         disabled={remaining > 0}
         onPress={() => resend(email)}
       />
-      <Button variant="secondary" label="Go to log in" onPress={() => router.replace(withReturnPath('/auth/login', next))} />
+      <Button variant="secondary" label="Log in" onPress={() => router.replace(withReturnPath('/auth/login', next))} />
     </View>
   );
 }

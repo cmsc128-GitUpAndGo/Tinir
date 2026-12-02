@@ -97,9 +97,9 @@ Verification callback: native `tinir://auth/callback`, web `/auth/callback`. PKC
 These are operator-controlled reference tables, not client-writable APIs. After confirming the real reference point/dates with the team, insert them through a reviewed SQL migration. Do not copy synthetic integration-test coordinates into production.
 
 - `app_private.campuses`: UUID, name, latitude, longitude. Discovery services can list configured campuses; `listings.distance(listingId, campusId)` returns a labeled straight-line result or an unavailable reason. The listing screen shows verified students the distance to every configured campus, and says it is unavailable while none is configured (FR14).
-- `app_private.semesters`: ID, `starts_at`, `ends_at`, with end after start. The hourly `tinir-semester-reminders` job creates one dashboard reminder per published listing/active semester when the owner has not reconfirmed. No configured semester means no reminders.
+- `app_private.semesters`: ID, `starts_at`, `ends_at`, with end after start. No semester dates are seeded by default; configure real semester identifiers and start/end dates through a reviewed SQL migration. The hourly `pg_cron` job (`tinir-semester-reminders`, schedule `0 * * * *`) calls `app_private.generate_reminders()` to create one dashboard reminder per published listing and active semester when `last_confirmed_at` is null or before the semester's `starts_at`. No configured semester means no reminders.
 
-Owners see pending reminders under **My listings → Availability reminders**. Confirmation updates `last_confirmed_at` and dismisses the listing’s reminders; ordinary price edits do not count as explicit reconfirmation. There is no automatic expiry or reservation guarantee.
+Reminder channel and cadence: pending reminders are delivered as **owner dashboard reminders** under **My listings → Availability reminders** on the hourly `pg_cron` cadence above. Optional email delivery is not enabled in the local stack and remains a separate configurable follow-up. Explicit confirmation updates `last_confirmed_at` and dismisses the listing’s active-semester reminder without changing unrelated fields; ordinary price-only edits do not count as reconfirmation or dismiss reminders. There is no automatic listing expiry or reservation guarantee.
 
 ## Backup and recovery
 

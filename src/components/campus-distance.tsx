@@ -34,7 +34,7 @@ function DistanceList({ listingId }: { listingId: string }) {
       {state.status === 'error' && (
         <>
           <Notice tone="error">{`Couldn’t get the campus distance. ${state.message}`}</Notice>
-          <Button variant="secondary" label="Retry campus distance" onPress={retry} />
+          <Button variant="secondary" label="Try again" onPress={retry} />
         </>
       )}
       {state.status === 'ready' && (

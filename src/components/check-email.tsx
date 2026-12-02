@@ -39,7 +39,7 @@ export function CheckEmail({ email, delivery = 'sent', next = null }: { email: s
       {result && <Notice tone={result.tone}>{result.message}</Notice>}
       <Button
         variant="secondary"
-        label={remaining > 0 ? `Resend email in ${remaining}s` : 'Resend verification email'}
+        label={remaining > 0 ? `Resend in ${remaining}s` : 'Resend verification email'}
         busy={busy}
         disabled={remaining > 0}
         onPress={() => resend(email)}

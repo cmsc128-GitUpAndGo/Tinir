@@ -83,7 +83,7 @@ function BookmarkControl({ listingId }: { listingId: string }) {
         error && !checking ? (
           <>
             <Notice tone="error">{error}</Notice>
-            <Button variant="secondary" label="Retry checking bookmark" onPress={() => setAttempt((value) => value + 1)} />
+            <Button variant="secondary" label="Try again" onPress={() => setAttempt((value) => value + 1)} />
           </>
         ) : (
           <View style={styles.loading} accessibilityLiveRegion="polite">

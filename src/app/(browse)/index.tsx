@@ -38,8 +38,9 @@ export default function BrowseScreen() {
     <PagedList
       feed={feed}
       grid
+      deferOffscreenContent
       noun={filtered ? 'matching listings' : 'listings'}
-      renderItem={(item) => <ListingCard listing={item} />}
+      renderItem={(item, loadCover) => <ListingCard listing={item} loadCover={loadCover} />}
       empty={filtered
         ? { title: 'No listings match', body: 'Try another keyword or fewer filters.', action: { label: 'Clear search and filters', onPress: clear } }
         : { title: 'No listings yet', body: 'Check back soon. Owners are still adding places.' }}

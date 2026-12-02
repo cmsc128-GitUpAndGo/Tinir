@@ -10,9 +10,9 @@ import type { Listing } from '@/services/contracts';
 import { priceLabel, propertyTypeLabel } from '@/services/listing-format';
 
 /** A listing summary. With `link` (the default) it opens the listing's details (FR6). */
-export function ListingCard({ listing, link = true }: { listing: Listing; link?: boolean }) {
+export function ListingCard({ listing, link = true, loadCover = true }: { listing: Listing; link?: boolean; loadCover?: boolean }) {
   const label = cardLabel(listing);
-  const card = <CardBody listing={listing} label={link ? undefined : label} />;
+  const card = <CardBody listing={listing} label={link ? undefined : label} loadCover={loadCover} />;
   if (!link) return card;
   return (
     <Link href={{ pathname: '/listing/[id]', params: { id: listing.id } }} asChild>
@@ -31,9 +31,9 @@ function cardLabel(listing: Listing) {
 }
 
 /** `label` makes the card one accessible element when it is not wrapped in a link. */
-function CardBody({ listing, label }: { listing: Listing; label?: string }) {
+function CardBody({ listing, label, loadCover }: { listing: Listing; label?: string; loadCover: boolean }) {
   const cover = [...listing.photos].sort((a, b) => a.sort_order - b.sort_order)[0];
-  const { url, failed } = usePhotoUrl(cover?.id);
+  const { url, failed } = usePhotoUrl(loadCover ? cover?.id : undefined);
   const type = propertyTypeLabel(listing.property_type);
   const price = priceLabel(listing);
   const full = listing.availability_status === 'full';

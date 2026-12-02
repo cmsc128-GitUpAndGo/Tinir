@@ -1,4 +1,4 @@
-import type { Campus, Distance } from './contracts';
+import type { Campus, Distance, ListingDetail } from './contracts';
 import { backendError } from './errors';
 
 export interface CampusDistance {
@@ -19,6 +19,15 @@ export type CampusDistanceState =
 export interface DistanceReads {
   campuses: () => Promise<Campus[]>;
   distance: (listingId: string, campusId: string) => Promise<Distance>;
+}
+
+/** FR14: coordinates must be present, finite, and within WGS84 latitude/longitude bounds. */
+export function hasValidCoordinates(listing: Pick<ListingDetail, 'latitude' | 'longitude'>): boolean {
+  const { latitude, longitude } = listing;
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return false;
+  return Number.isFinite(latitude) && Number.isFinite(longitude)
+    && latitude >= -90 && latitude <= 90
+    && longitude >= -180 && longitude <= 180;
 }
 
 /** FR14: the server's straight-line figure, always marked as approximate and labeled in km. */

@@ -5,7 +5,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useCampusDistance } from '@/hooks/use-campus-distance';
 import { useViewer } from '@/lib/viewer-provider';
-import { distanceLabel } from '@/services/campus-distance';
+import { distanceLabel, hasValidCoordinates } from '@/services/campus-distance';
 import type { ListingDetail } from '@/services/contracts';
 
 /**
@@ -15,7 +15,7 @@ import type { ListingDetail } from '@/services/contracts';
 export function CampusDistance({ listing }: { listing: Pick<ListingDetail, 'id' | 'latitude' | 'longitude'> }) {
   const { viewer } = useViewer();
   if (viewer.kind !== 'member' || viewer.profile.role !== 'student' || !viewer.profile.email_verified) return null;
-  if (listing.latitude === null || listing.longitude === null) {
+  if (!hasValidCoordinates(listing)) {
     return <Notice tone="info">Campus distance is unavailable because this listing has no map coordinates.</Notice>;
   }
   return <DistanceList key={viewer.profile.id} listingId={listing.id} />;

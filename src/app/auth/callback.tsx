@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { completeVerification } from '@/services/auth';
 import { returnPath } from '@/services/return-path';
+import { verificationStatus, type VerificationState } from '@/services/verification-status';
 
 /**
  * Email verification landing (FR3). When signup started from a listing, the validated `next` path comes back
@@ -12,17 +13,14 @@ export default function VerificationCallback() {
   const { code, error, next: nextParam } = useLocalSearchParams<{ code?: string; error?: string; next?: string }>();
   const next = returnPath(nextParam);
   const started = useRef(false);
-  const [state, setState] = useState<'pending' | 'verified' | 'failed'>('pending');
+  const [state, setState] = useState<VerificationState>('pending');
   useEffect(() => {
     if (started.current || !code || error) return;
     started.current = true;
     const url = new URL('tinir://auth/callback'); url.searchParams.set('code', code);
     void completeVerification(url.toString()).then(() => setState('verified')).catch(() => setState('failed'));
   }, [code, error]);
-  const message = !code || error ? 'This verification link is invalid or expired. Request a new email.'
-    : state === 'verified' ? 'Your email is verified.'
-    : state === 'failed' ? 'Verification failed. Open the latest link on the device where you registered, or request a new email.'
-    : 'Verifying your email…';
+  const { message } = verificationStatus({ code, error, state });
   return (
     <View style={styles.container}>
       <Text accessibilityRole="header">Email verification</Text>

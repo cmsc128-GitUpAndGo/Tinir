@@ -26,6 +26,7 @@ export default function VerificationCallback() {
   return (
     <AuthScreen title="Email verification">
       <Notice tone={state === 'verified' ? 'success' : needsNewEmail ? 'error' : 'info'}>{message}</Notice>
+      {needsNewEmail ? <Button label="Send a new verification email" onPress={() => router.replace('/auth/resend')} /> : null}
       {next && state === 'verified' ? <Button label="Back to the listing" onPress={() => router.replace(next)} /> : null}
     </AuthScreen>
   );

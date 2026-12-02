@@ -9,7 +9,7 @@ import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import type { usePagedFeed } from '@/hooks/use-listing-feed';
 import { useTheme } from '@/hooks/use-theme';
 import { useWindowWidth } from '@/hooks/use-window-width';
-import { feedFailure } from '@/services/listing-feed';
+import { feedFailure, mergeVisibleIds, shouldLoadDeferredRow } from '@/services/listing-feed';
 
 const TWO_COLUMN_WIDTH = 720;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 1 };
@@ -41,12 +41,9 @@ export function PagedList<T extends { id: string }>({ feed, header, renderItem, 
   const revalidating = feed.status === 'revalidating';
   const showingResults = feed.status === 'ready' || revalidating;
   const failure = feedFailure(feed);
-  const [seenRows, setSeenRows] = useState(() => new Set<string>());
+  const [seenRows, setSeenRows] = useState<ReadonlySet<string>>(() => new Set<string>());
   const onViewableItemsChanged = useCallback<NonNullable<FlatListProps<T>['onViewableItemsChanged']>>(({ viewableItems }) => {
-    setSeenRows((current) => {
-      const unseen = viewableItems.filter(({ item }) => !current.has(item.id));
-      return unseen.length ? new Set([...current, ...unseen.map(({ item }) => item.id)]) : current;
-    });
+    setSeenRows((current) => mergeVisibleIds(current, viewableItems));
   }, []);
 
   return (
@@ -54,11 +51,12 @@ export function PagedList<T extends { id: string }>({ feed, header, renderItem, 
       <FlatList
         key={columns}
         data={feed.items}
+        extraData={deferOffscreenContent ? seenRows : undefined}
         numColumns={columns}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <View style={columns > 1 ? { width: cardWidth } : styles.full}>
-            {renderItem(item, !deferOffscreenContent || seenRows.has(item.id))}
+            {renderItem(item, shouldLoadDeferredRow(item.id, index, columns, seenRows, Boolean(deferOffscreenContent)))}
           </View>
         )}
         viewabilityConfig={deferOffscreenContent ? VIEWABILITY_CONFIG : undefined}

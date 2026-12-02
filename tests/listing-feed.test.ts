@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Listing } from '../src/services/contracts';
-import { feedFailure, feedReducer, initialFeed, nextPage, retryMode, type FeedState } from '../src/services/listing-feed';
+import {
+  FEED_PAGE_SIZE,
+  feedFailure,
+  feedReducer,
+  initialFeed,
+  mergeVisibleIds,
+  nextPage,
+  retryMode,
+  shouldLoadDeferredRow,
+  type FeedState,
+} from '../src/services/listing-feed';
 
 const listing = (id: string): Listing => ({
   id, title: id, property_type: 'room', area: 'Miagao', price_visible: false, price_period: 'monthly',
@@ -113,5 +123,41 @@ describe('listing feed pagination (FR1)', () => {
       expect(feedFailure(state)).toBe('initial');
       expect(feedFailure(full())).toBeNull();
     });
+  });
+});
+
+describe('deferred offscreen cover loading (NFR1)', () => {
+  it('uses the documented 20-item default feed page size', () => {
+    expect(FEED_PAGE_SIZE).toBe(20);
+  });
+
+  it('loads the first row immediately and defers below-the-fold rows until seen', () => {
+    const empty = new Set<string>();
+    // 1-column mobile: row 0 loads immediately; row 1+ waits for viewport visibility.
+    expect(shouldLoadDeferredRow('a', 0, 1, empty, true)).toBe(true);
+    expect(shouldLoadDeferredRow('b', 1, 1, empty, true)).toBe(false);
+
+    // 2-column wide layout: top row (indices 0 and 1) loads immediately; index 2+ defers.
+    expect(shouldLoadDeferredRow('a', 0, 2, empty, true)).toBe(true);
+    expect(shouldLoadDeferredRow('b', 1, 2, empty, true)).toBe(true);
+    expect(shouldLoadDeferredRow('c', 2, 2, empty, true)).toBe(false);
+
+    // Once a row enters the viewport, its cover loads and stays enabled.
+    const seen = mergeVisibleIds(empty, [{ item: { id: 'c' } }]);
+    expect(shouldLoadDeferredRow('c', 2, 2, seen, true)).toBe(true);
+    expect(shouldLoadDeferredRow('d', 3, 2, seen, true)).toBe(false);
+  });
+
+  it('loads all rows when offscreen deferral is disabled', () => {
+    expect(shouldLoadDeferredRow('z', 19, 1, new Set(), false)).toBe(true);
+  });
+
+  it('preserves set identity when no new IDs enter the viewport and ignores missing items', () => {
+    const initial = new Set(['a']);
+    expect(mergeVisibleIds(initial, [{ item: { id: 'a' } }, { item: null }, { item: undefined }, {}])).toBe(initial);
+
+    const updated = mergeVisibleIds(initial, [{ item: { id: 'a' } }, { item: { id: 'b' } }, { item: null }]);
+    expect(updated).not.toBe(initial);
+    expect([...updated]).toEqual(['a', 'b']);
   });
 });

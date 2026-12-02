@@ -1,6 +1,8 @@
-import { Link, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+
+import { AuthScreen } from '@/components/auth-screen';
+import { Button, Notice } from '@/components/form';
 import { completeVerification } from '@/services/auth';
 import { returnPath } from '@/services/return-path';
 import { verificationStatus, type VerificationState } from '@/services/verification-status';
@@ -20,14 +22,11 @@ export default function VerificationCallback() {
     const url = new URL('tinir://auth/callback'); url.searchParams.set('code', code);
     void completeVerification(url.toString()).then(() => setState('verified')).catch(() => setState('failed'));
   }, [code, error]);
-  const { message } = verificationStatus({ code, error, state });
+  const { message, needsNewEmail } = verificationStatus({ code, error, state });
   return (
-    <View style={styles.container}>
-      <Text accessibilityRole="header">Email verification</Text>
-      <Text accessibilityLiveRegion="polite">{message}</Text>
-      {next && state === 'verified' ? <Link href={next} replace>Back to the listing</Link> : null}
-      <Link href="/">Return to Tinir</Link>
-    </View>
+    <AuthScreen title="Email verification">
+      <Notice tone={state === 'verified' ? 'success' : needsNewEmail ? 'error' : 'info'}>{message}</Notice>
+      {next && state === 'verified' ? <Button label="Back to the listing" onPress={() => router.replace(next)} /> : null}
+    </AuthScreen>
   );
 }
-const styles = StyleSheet.create({ container: { flex: 1, padding: 24, justifyContent: 'center', gap: 16 } });

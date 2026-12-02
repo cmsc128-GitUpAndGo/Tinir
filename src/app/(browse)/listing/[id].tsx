@@ -24,6 +24,12 @@ import { withReturnPath } from '@/services/return-path';
  */
 export default function ListingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { session } = useSession();
+  // Drop the prior detail and contact-link state when a viewer leaves or changes.
+  return <ListingDetails key={`${id}:${session?.user.id ?? 'guest'}`} id={id} />;
+}
+
+function ListingDetails({ id }: { id: string | undefined }) {
   const { state, retry } = useListingDetail(id);
   // Only public fields ever reach the page title.
   const title = state.status === 'ready' ? state.listing.title : 'Listing';

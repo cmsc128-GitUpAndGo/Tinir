@@ -10,8 +10,7 @@ import { Spacing } from '@/constants/theme';
 import { usePagedFeed } from '@/hooks/use-listing-feed';
 import { inquiries } from '@/services/backend';
 import type { Inquiry, Role } from '@/services/contracts';
-import { decisionLabel } from '@/services/inquiry';
-import { formatDate } from '@/services/listing-format';
+import { decisionLabel, decisionTone, inquiryFeedKey, inquiryTimeline } from '@/services/inquiry';
 
 const BADGE: Record<Inquiry['status'], string> = { pending: '#B54708', accepted: '#067647', rejected: '#B42318' };
 
@@ -19,7 +18,7 @@ const BADGE: Record<Inquiry['status'], string> = { pending: '#B54708', accepted:
 export default function InquiriesScreen() {
   return (
     <RoleGate area="inquiries">
-      {(profile) => <InquiryList key={`${profile.id}:${profile.role}`} role={profile.role} />}
+      {(profile) => <InquiryList key={inquiryFeedKey(profile)} role={profile.role} />}
     </RoleGate>
   );
 }
@@ -29,6 +28,8 @@ function InquiryList({ role }: { role: Role }) {
   const feed = usePagedFeed(role === 'owner' ? inquiries.received : inquiries.sent, { refreshOnFocus: true });
   const owner = role === 'owner';
   const { refresh } = feed;
+  const busy = feed.status !== 'ready' && feed.status !== 'error';
+  const refreshing = feed.status === 'refreshing' || feed.status === 'revalidating';
 
   return (
     <PagedList
@@ -44,7 +45,7 @@ function InquiryList({ role }: { role: Role }) {
         }}
       header={
         <>
-          <ThemedText type="subtitle" accessibilityRole="header">Inquiries</ThemedText>
+          <ThemedText type="subtitle" accessibilityRole="header">{owner ? 'Inquiries' : 'My Inquiries'}</ThemedText>
           <ThemedText themeColor="textSecondary">{owner ? 'Received on your listings.' : 'Sent to property owners.'}</ThemedText>
           {!owner && (
             <Notice tone="info">
@@ -52,9 +53,9 @@ function InquiryList({ role }: { role: Role }) {
               room or booking.
             </Notice>
           )}
-          <Pressable accessibilityRole="button" onPress={refresh} disabled={feed.status !== 'ready' && feed.status !== 'error'}
-            style={({ pressed }) => [styles.refresh, pressed && styles.pressed]}>
-            <ThemedText type="linkPrimary">Refresh</ThemedText>
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} onPress={refresh} disabled={busy}
+            style={({ pressed }) => [styles.refresh, busy && styles.disabled, pressed && styles.pressed]}>
+            <ThemedText type="linkPrimary">{refreshing ? 'Refreshing…' : 'Refresh'}</ThemedText>
           </Pressable>
         </>
       }
@@ -64,15 +65,15 @@ function InquiryList({ role }: { role: Role }) {
 
 function InquiryRow({ inquiry }: { inquiry: Inquiry }) {
   const kind = inquiry.type === 'interest' ? 'Interest' : 'Question';
+  const tone = decisionTone(inquiry.status);
   const status = decisionLabel(inquiry.status);
-  const sent = formatDate(inquiry.created_at);
-  const decided = inquiry.status !== 'pending' ? formatDate(inquiry.status_updated_at) : '';
+  const timeline = inquiryTimeline(inquiry);
   const title = inquiry.listing_title ?? 'Listing';
   return (
     <ThemedView type="backgroundElement" style={styles.row}>
       <View style={styles.top}>
         <ThemedText type="smallBold" themeColor="textSecondary">{kind.toUpperCase()}</ThemedText>
-        <View style={[styles.badge, { backgroundColor: BADGE[inquiry.status] }]}>
+        <View style={[styles.badge, { backgroundColor: BADGE[tone] }]}>
           <ThemedText type="smallBold" style={styles.badgeText}>{status}</ThemedText>
         </View>
       </View>
@@ -83,9 +84,7 @@ function InquiryRow({ inquiry }: { inquiry: Inquiry }) {
         </Pressable>
       </Link>
       {inquiry.message ? <ThemedText type="small" numberOfLines={3}>{inquiry.message}</ThemedText> : null}
-      <ThemedText type="small" themeColor="textSecondary">
-        Sent {sent}{decided ? ` · ${status} ${decided}` : ''}
-      </ThemedText>
+      <ThemedText type="small" themeColor="textSecondary">{timeline}</ThemedText>
     </ThemedView>
   );
 }
@@ -98,5 +97,6 @@ const styles = StyleSheet.create({
   link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   title: { fontSize: 17, lineHeight: 24, fontWeight: 600 },
   refresh: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  disabled: { opacity: 0.5 },
   pressed: { opacity: 0.7 },
 });

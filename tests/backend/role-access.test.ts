@@ -90,8 +90,18 @@ describe('guest (FR5)', () => {
     expect(detail.data).not.toHaveProperty('owner_contact');
   });
   it('is denied every private read', async () => {
-    for (const operation of ['profile', 'saved_listings', 'saved_listing_status', 'student_inquiries', 'owner_inquiries', 'owner_listings', 'reminders', 'distance']) {
-      expect((await call(guest, 'tinir_read', operation)).code, operation).toBe('UNAUTHENTICATED');
+    const reads = {
+      profile: {},
+      saved_listings: {},
+      saved_listing_status: { id: listingId },
+      student_inquiries: {},
+      owner_inquiries: {},
+      owner_listings: {},
+      reminders: {},
+      distance: { id: listingId, campus_id: randomUUID() },
+    };
+    for (const [operation, args] of Object.entries(reads)) {
+      expect((await call(guest, 'tinir_read', operation, args)).code, operation).toBe('UNAUTHENTICATED');
     }
   });
   it('cannot call the write gateway at all', async () => {

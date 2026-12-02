@@ -12,11 +12,11 @@ import { usePagedFeed } from '@/hooks/use-listing-feed';
 import { listings, reminders } from '@/services/backend';
 import type { PageRequest, Reminder } from '@/services/contracts';
 import { backendError } from '@/services/errors';
+import { confirmationTimestamp, toReminderItems, visibleReminders } from '@/services/reminders';
 
 async function getReminderPage(page: PageRequest) {
   const result = await reminders.list(page);
-  const items = result.items.map((item) => ({ ...item, id: `${item.listing_id}:${item.semester_id}` }));
-  return { ...result, items };
+  return { ...result, items: toReminderItems(result.items) };
 }
 
 export default function AvailabilityRemindersScreen() {
@@ -38,7 +38,7 @@ function OwnerReminders() {
     try {
       const listing = await listings.reconfirm(reminder.listing_id);
       // The previous page can still be visible when refreshing fails.
-      const time = Date.parse(listing.last_confirmed_at ?? reminder.created_at);
+      const time = confirmationTimestamp(listing.last_confirmed_at, reminder.created_at);
       setConfirmedAt((previous) => ({ ...previous, [listing.id]: time }));
       setFeedback({ tone: 'success', message: `Availability confirmed for ${reminder.title}.` });
       await feed.refresh();
@@ -50,10 +50,7 @@ function OwnerReminders() {
     }
   }
 
-  const items = feed.items.filter((item) => {
-    const confirmed = confirmedAt[item.listing_id];
-    return confirmed === undefined || Date.parse(item.created_at) > confirmed;
-  });
+  const items = visibleReminders(feed.items, confirmedAt);
 
   return (
     <PagedList

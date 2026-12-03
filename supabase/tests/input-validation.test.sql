@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path=public,extensions;
-select plan(14);
+select plan(17);
 
 select ok(not has_function_privilege('authenticated','app_private.validate_rpc_args(jsonb,jsonb,text[])','EXECUTE'),
  'Request validator is private');
@@ -17,6 +17,10 @@ select throws_ok($$select public.tinir_read('listings','{"page_size":51}')$$,'P0
  '{"code": "INVALID_INPUT", "message": "Invalid pagination."}','Pagination bounds are enforced');
 select is(public.tinir_read('listings','{"page":1,"amenities":["Wi-Fi"],"min_price":null}')->>'page','1',
  'Valid list filters retain their response shape');
+select throws_ok($$select public.tinir_read('distance','{}')$$,'P0001',
+ '{"code": "UNAUTHENTICATED", "message": "Please log in."}','Guest distance access requires login before validation');
+select throws_ok($$select public.tinir_read('saved_listing_status','{}')$$,'P0001',
+ '{"code": "UNAUTHENTICATED", "message": "Please log in."}','Guest bookmark access requires login before validation');
 select throws_ok($$insert into auth.users(id,email,raw_user_meta_data)
  values(gen_random_uuid(),'invalid-validation-fixture@example.test','{"role":"student","full_name":{"name":"Student"}}')$$,'P0001',
  '{"code": "INVALID_INPUT", "message": "Invalid value for full_name."}', 'Registration validates the profile name type');
@@ -30,6 +34,8 @@ insert into auth.sessions(id,user_id) select gen_random_uuid(),id from input_own
 select set_config('request.jwt.claims',jsonb_build_object('sub',s.user_id,'session_id',s.id)::text,true)
  from auth.sessions s join input_owner f on f.id=s.user_id;
 
+select throws_ok($$select public.tinir_read('saved_listing_status','{}')$$,'P0001',
+ '{"code": "FORBIDDEN", "message": "This action is not available for your role."}','Protected reads check the role before validation');
 select is(public.tinir_write('create_listing','{"title":"Sample room","property_type":"room","address":"Test","price_visible":"false"}')->'error'->>'message',
  'Invalid value for price_visible.','String values cannot stand in for JSON booleans');
 select is(public.tinir_write('create_listing','{"title":"Sample room","property_type":"room","address":"Test","latitude":90.0000001}')->'error'->>'code',

@@ -64,6 +64,16 @@ declare who uuid; record_listing app_private.listings; result jsonb; campus app_
  page_fields constant jsonb:='{"page":"integer?","page_size":"integer?"}';
 begin
  case operation
+  when 'profile' then who:=app_private.actor(null,false);
+  when 'saved_listing_status', 'saved_listings', 'student_inquiries', 'distance' then
+   who:=app_private.actor();
+   perform app_private.actor('student');
+  when 'owner_listings', 'owner_inquiries', 'reminders' then
+   who:=app_private.actor();
+   perform app_private.actor('owner');
+  else null;
+ end case;
+ case operation
   when 'listings' then
    perform app_private.validate_rpc_args(args,page_fields||'{"q":"string?","type":"string?","min_price":"integer?","max_price":"integer?","amenities":"strings"}');
   when 'listing', 'saved_listing_status' then
@@ -111,29 +121,23 @@ begin
    if record_listing.id is null then perform app_private.fail('NOT_FOUND','Listing not found.'); end if;
    return app_private.listing_json(record_listing,false,true);
  elsif operation='profile' then
-   who:=app_private.actor(null,false);
    return (select to_jsonb(p)||jsonb_build_object('email',u.email,'email_verified',u.email_confirmed_at is not null)
      from app_private.profiles p join auth.users u on u.id=p.id where p.id=who);
  end if;
- who:=app_private.actor();
  if operation='owner_listings' then
-   perform app_private.actor('owner');
    select coalesce(jsonb_agg(app_private.listing_json(x,true)),'[]'::jsonb) into result from (
      select * from app_private.listings where owner_id=who order by created_at desc,id limit page_size offset (page_no-1)*page_size) x;
  elsif operation='saved_listing_status' then
-   perform app_private.actor('student');
    select * into record_listing from app_private.listings where id=(args->>'id')::uuid and status='published';
    if record_listing.id is null then perform app_private.fail('NOT_FOUND','Listing not found.'); end if;
    return jsonb_build_object('saved',exists(
      select 1 from app_private.saved_listings where student_id=who and listing_id=record_listing.id
    ));
  elsif operation='saved_listings' then
-   perform app_private.actor('student');
    select coalesce(jsonb_agg(app_private.listing_json(x)),'[]'::jsonb) into result from (
      select l.* from app_private.listings l join app_private.saved_listings s on s.listing_id=l.id
      where s.student_id=who and l.status='published' order by s.created_at desc,l.id limit page_size offset (page_no-1)*page_size) x;
  elsif operation in ('student_inquiries','owner_inquiries') then
-   perform app_private.actor(case when operation='student_inquiries' then 'student' else 'owner' end);
    select coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) into result from (
     select i.*,l.title as listing_title from app_private.inquiries i join app_private.listings l on l.id=i.listing_id
      where (case when operation='student_inquiries' then i.student_id=who else l.owner_id=who end)
@@ -141,14 +145,12 @@ begin
       and (args->>'status' is null or i.status=args->>'status')
     order by i.created_at desc,i.id limit page_size offset (page_no-1)*page_size) x;
  elsif operation='reminders' then
-   perform app_private.actor('owner');
    select coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) into result from (
     select r.*,l.title from app_private.listing_reminders r join app_private.listings l on l.id=r.listing_id
      where l.owner_id=who and l.status='published' and r.dismissed_at is null
       and exists(select 1 from app_private.semesters s where s.id=r.semester_id and now()>=s.starts_at and now()<s.ends_at)
     order by r.created_at desc,r.listing_id limit page_size offset (page_no-1)*page_size) x;
  elsif operation='distance' then
-   perform app_private.actor('student');
    select * into record_listing from app_private.listings where id=(args->>'id')::uuid and status='published';
    if record_listing.id is null then perform app_private.fail('NOT_FOUND','Listing not found.'); end if;
    select * into campus from app_private.campuses where id=(args->>'campus_id')::uuid;

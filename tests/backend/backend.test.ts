@@ -69,7 +69,13 @@ afterAll(async () => {
     for(const a of accounts) await admin.auth.admin.deleteUser(a.id);
   }
   if (hiddenId || visibleId) sql(`DELETE FROM app_private.photo_cleanup WHERE listing_id IN ('${hiddenId ?? '00000000-0000-0000-0000-000000000000'}','${visibleId ?? '00000000-0000-0000-0000-000000000000'}')`);
-  sql(`DELETE FROM app_private.campuses WHERE id='${campusId}'; DELETE FROM app_private.semesters WHERE id='${semesterId}';`);
+  // The scheduler may create reminders for existing listings during the synthetic semester.
+  sql(`BEGIN;
+    DELETE FROM app_private.campuses WHERE id='${campusId}';
+    SELECT id FROM app_private.semesters WHERE id='${semesterId}' FOR UPDATE;
+    DELETE FROM app_private.listing_reminders WHERE semester_id='${semesterId}';
+    DELETE FROM app_private.semesters WHERE id='${semesterId}';
+    COMMIT;`);
   const { data }=await admin.storage.from('listing-photos').list(hiddenId ?? 'none');
   if(data?.length)await admin.storage.from('listing-photos').remove(data.map(x=>`${hiddenId}/${x.name}`));
   const { data: visibleFiles }=await admin.storage.from('listing-photos').list(visibleId ?? 'none');

@@ -21,3 +21,5 @@ One guest run per condition on Chrome for Testing 159.0.8154.6 on Linux, with th
 | Viewport-based cover requests | Reused | 20.24 s | 0.77 s | 1 |
 
 Deferring offscreen covers reduced initial signing traffic. Listings-ready time exceeded 3 seconds in every run. The recorded LCP was the page shell. The preview transferred about 2.84 MB of uncompressed JavaScript on every navigation, which can dominate load time at this bandwidth. Hosted acceptance requires checking actual response compression and cache behavior, retesting both roles with a controlled dataset, and recording a separate Android result. Keep #22 open for that evidence.
+
+A separate unthrottled mobile preview at 412×839 triggered one signing request before scrolling. Scrolling a card from below the viewport into view triggered three more requests as new cards entered the viewport. A filtered result triggered another request. The local Edge Function stalled during the live signing checks, so those runs verified request timing only.

@@ -17,7 +17,11 @@ const BADGE: Record<Inquiry['status'], string> = { pending: '#B54708', accepted:
 
 /** Students see inquiries they sent (FR8); owners see inquiries on their own listings (FR5). */
 export default function InquiriesScreen() {
-  return <RoleGate area="inquiries">{(profile) => <InquiryList key={profile.id} role={profile.role} />}</RoleGate>;
+  return (
+    <RoleGate area="inquiries">
+      {(profile) => <InquiryList key={`${profile.id}:${profile.role}`} role={profile.role} />}
+    </RoleGate>
+  );
 }
 
 function InquiryList({ role }: { role: Role }) {

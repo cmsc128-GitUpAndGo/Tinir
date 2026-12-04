@@ -22,12 +22,12 @@ export default function VerificationCallback() {
     const url = new URL('tinir://auth/callback'); url.searchParams.set('code', code);
     void completeVerification(url.toString()).then(() => setState('verified')).catch(() => setState('failed'));
   }, [code, error]);
-  const { message, needsNewEmail } = verificationStatus({ code, error, state });
+  const { message, tone, needsNewEmail } = verificationStatus({ code, error, state });
   return (
     <AuthScreen title="Email verification">
-      <Notice tone={state === 'verified' ? 'success' : needsNewEmail ? 'error' : 'info'}>{message}</Notice>
+      <Notice tone={tone}>{message}</Notice>
       {needsNewEmail ? <Button label="Send a new verification email" onPress={() => router.replace('/auth/resend')} /> : null}
-      {next && state === 'verified' ? <Button label="Back to the listing" onPress={() => router.replace(next)} /> : null}
+      {next && tone === 'success' ? <Button label="Back to the listing" onPress={() => router.replace(next)} /> : null}
     </AuthScreen>
   );
 }

@@ -63,6 +63,9 @@ Deno.serve(async (req) => {
       let form: FormData;
       try { form = await new Response(bytes, { headers: { 'content-type': req.headers.get('content-type')! } }).formData(); }
       catch { invalid('Invalid multipart request.'); }
+      if ([...form.keys()].length !== 2 || form.getAll('listing_id').length !== 1 || form.getAll('file').length !== 1) {
+        invalid('Send one listing ID and one image.');
+      }
       const listingId = form.get('listing_id'); const file = form.get('file');
       if (!uuid(listingId) || !(file instanceof File)) invalid('Select a listing and an image.');
       if (file.size > 5 * 1024 * 1024) invalid('Photos must be 5 MB or smaller.');
@@ -78,7 +81,9 @@ Deno.serve(async (req) => {
     const body = await boundedBody(req, 16384);
     let input;
     try { input = JSON.parse(new TextDecoder().decode(body)); } catch { invalid('Invalid JSON request.'); }
-    if (!input || typeof input !== 'object') invalid('Expected a photo request.');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) invalid('Expected a photo request.');
+    const fields = input.operation === 'delete' ? ['operation', 'id', 'listing_id'] : ['operation', 'id'];
+    if (Object.keys(input).some((key) => !fields.includes(key))) invalid('Remove unsupported fields and try again.');
     if (!uuid(input.id)) invalid('A valid photo ID is required.');
     if (input.operation === 'read') {
       const photo = await rpc('read', actorId, { id: input.id });

@@ -1,8 +1,11 @@
-import { Link, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+
+import { AuthScreen } from '@/components/auth-screen';
+import { Button, Notice } from '@/components/form';
 import { completeVerification } from '@/services/auth';
 import { returnPath } from '@/services/return-path';
+import { verificationStatus, type VerificationState } from '@/services/verification-status';
 
 /**
  * Email verification landing (FR3). When signup started from a listing, the validated `next` path comes back
@@ -12,24 +15,19 @@ export default function VerificationCallback() {
   const { code, error, next: nextParam } = useLocalSearchParams<{ code?: string; error?: string; next?: string }>();
   const next = returnPath(nextParam);
   const started = useRef(false);
-  const [state, setState] = useState<'pending' | 'verified' | 'failed'>('pending');
+  const [state, setState] = useState<VerificationState>('pending');
   useEffect(() => {
     if (started.current || !code || error) return;
     started.current = true;
     const url = new URL('tinir://auth/callback'); url.searchParams.set('code', code);
     void completeVerification(url.toString()).then(() => setState('verified')).catch(() => setState('failed'));
   }, [code, error]);
-  const message = !code || error ? 'This verification link is invalid or expired. Request a new email.'
-    : state === 'verified' ? 'Your email is verified.'
-    : state === 'failed' ? 'Verification failed. Open the latest link on the device where you registered, or request a new email.'
-    : 'Verifying your email…';
+  const { message, tone, needsNewEmail } = verificationStatus({ code, error, state });
   return (
-    <View style={styles.container}>
-      <Text accessibilityRole="header">Email verification</Text>
-      <Text accessibilityLiveRegion="polite">{message}</Text>
-      {next && state === 'verified' ? <Link href={next} replace>Back to the listing</Link> : null}
-      <Link href="/">Return to Tinir</Link>
-    </View>
+    <AuthScreen title="Email verification">
+      <Notice tone={tone}>{message}</Notice>
+      {needsNewEmail ? <Button label="Send a new verification email" onPress={() => router.replace('/auth/resend')} /> : null}
+      {next && tone === 'success' ? <Button label="Back to the listing" onPress={() => router.replace(next)} /> : null}
+    </AuthScreen>
   );
 }
-const styles = StyleSheet.create({ container: { flex: 1, padding: 24, justifyContent: 'center', gap: 16 } });

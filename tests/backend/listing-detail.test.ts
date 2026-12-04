@@ -117,9 +117,25 @@ describe('listing details (FR6)', () => {
     expect(data).not.toHaveProperty('owner_contact');
     expect(JSON.stringify(data)).not.toContain(owner.email);
     expect(JSON.stringify(data)).not.toContain(OWNER_PHONE);
-    for (const viewer of [student.client, otherOwner.client]) {
-      expect((await detail(viewer, ids.hidden)).data?.owner_contact)
+    const unverified = await member('student');
+    sql(`UPDATE auth.users SET email_confirmed_at=NULL WHERE id='${unverified.id}'`);
+    for (const viewer of [student.client, owner.client, otherOwner.client, unverified.client]) {
+      const result = await detail(viewer, ids.hidden);
+      expect(result.data?.owner_contact)
         .toEqual({ full_name: 'Fictional owner', contact_number: OWNER_PHONE, email: owner.email });
+      expect(result.data).not.toHaveProperty('price_amount');
+    }
+  });
+
+  it('keeps owner contact fields out of discovery for both guests and signed-in users', async () => {
+    for (const viewer of [guest, student.client, owner.client]) {
+      const { data, error } = await viewer.rpc('tinir_read', { operation: 'listings', args: { q: 'Detail hidden price' } });
+      expect(error).toBeNull();
+      expect(data.items).toContainEqual(expect.objectContaining({ id: ids.hidden }));
+      const payload = JSON.stringify(data);
+      expect(payload).not.toContain('owner_contact');
+      expect(payload).not.toContain(owner.email);
+      expect(payload).not.toContain(OWNER_PHONE);
     }
   });
 

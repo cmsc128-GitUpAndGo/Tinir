@@ -80,6 +80,20 @@ describe('log in (FR4)', () => {
     expect(profile.data).toMatchObject({ id: student.id, role: 'student', email_verified: true });
   });
 
+  it('keeps password hashes inside provider-managed Auth (NFR4)', async () => {
+    const credentialIsBcrypt = sql(`SELECT COALESCE(encrypted_password ~ '^[$]2[aby][$][0-9]{2}[$][./A-Za-z0-9]{53}$', false)
+      FROM auth.users WHERE id = '${student.id}'`);
+    expect(credentialIsBcrypt).toBe('t');
+
+    const client = device();
+    const { data, error } = await client.auth.signInWithPassword(student);
+    expect(error).toBeNull();
+    const profile = await client.rpc('tinir_read', { operation: 'profile' });
+    expect(profile.error).toBeNull();
+    const responses = JSON.stringify([data.user, profile.data]);
+    expect(responses.includes(student.password) || /"(?:encrypted_password|password_hash|password)"/.test(responses)).toBe(false);
+  });
+
   it('gives a wrong password and an unknown address the same generic error', async () => {
     const wrong = await device().auth.signInWithPassword({ email: student.email, password: 'Wrong-pass-1' });
     const unknown = await device().auth.signInWithPassword({ email: `nobody-${randomUUID()}@example.test`, password: 'Wrong-pass-1' });

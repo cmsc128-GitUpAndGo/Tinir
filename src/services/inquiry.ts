@@ -1,11 +1,30 @@
-import type { Decision } from './contracts';
+import type { Decision, Inquiry, Profile } from './contracts';
 import { backendError } from './errors';
+import { formatDate } from './listing-format';
 
 const DECISIONS: Record<Decision, string> = { pending: 'Pending', accepted: 'Accepted', rejected: 'Rejected' };
 
+/** FR8: normalize an owner decision so unknown values fall back to Pending rather than inventing a decision. */
+export function decisionTone(status: Decision): Decision {
+  return status in DECISIONS ? status : 'pending';
+}
+
 /** FR8: the badge text for an owner's decision. Unknown values read as Pending rather than as a decision. */
 export function decisionLabel(status: Decision): string {
-  return DECISIONS[status] ?? 'Pending';
+  return DECISIONS[decisionTone(status)];
+}
+
+/** FR8: sent/decided timeline for an inquiry row. Reading (`read_at`) is never treated as a decision. */
+export function inquiryTimeline(inquiry: Pick<Inquiry, 'created_at' | 'status' | 'status_updated_at'>): string {
+  const tone = decisionTone(inquiry.status);
+  const sent = formatDate(inquiry.created_at);
+  const decided = tone !== 'pending' ? formatDate(inquiry.status_updated_at) : '';
+  return `Sent ${sent}${decided ? ` · ${DECISIONS[tone]} ${decided}` : ''}`;
+}
+
+/** Isolates inquiry feeds by both account ID and role so switching accounts resets loaded records. */
+export function inquiryFeedKey(profile: Pick<Profile, 'id' | 'role'>): string {
+  return `${profile.id}:${profile.role}`;
 }
 
 /** The server's limit on an inquiry message (app_private.inquiries.message). */

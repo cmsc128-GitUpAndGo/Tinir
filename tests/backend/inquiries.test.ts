@@ -162,7 +162,15 @@ describe('sending an inquiry (FR7)', () => {
 });
 
 describe('tracking sent inquiries (FR8)', () => {
-  type Sent = { items: { id: string; listing_id: string; listing_title: string; status: string; read_at: string | null }[] };
+  type SentItem = {
+    id: string;
+    listing_id: string;
+    listing_title: string;
+    status: string;
+    read_at: string | null;
+    status_updated_at: string;
+  };
+  type Sent = { items: SentItem[] };
   const sentBy = async (c: SupabaseClient, args: object = {}) => (await call(c, 'tinir_read', 'student_inquiries', args)).data as Sent;
 
   it('lists only the current student\u2019s inquiries, newest first, with listing context', async () => {
@@ -180,13 +188,42 @@ describe('tracking sent inquiries (FR8)', () => {
     const student = await member('student');
     const sent = await call(student.client, 'tinir_write', 'send_inquiry', { listing_id: listingId, type: 'interest' });
     const id = (sent.data as { id: string }).id;
+
+    const initial = (await sentBy(student.client)).items[0];
+    expect(initial).toMatchObject({ id, status: 'pending', read_at: null });
+
+    // Owner reading the inquiry sets read_at without changing decision status or status_updated_at.
     expect((await call(owner.client, 'tinir_write', 'update_inquiry', { id, mark_read: true })).code).toBe('OK');
-    expect((await sentBy(student.client)).items[0]).toMatchObject({ id, status: 'pending' });
+    const afterRead = (await sentBy(student.client)).items[0];
+    expect(afterRead).toMatchObject({ id, status: 'pending', status_updated_at: initial.status_updated_at });
+    expect(afterRead.read_at).toEqual(expect.any(String));
+
+    // Owner accepts -> student refetch sees Accepted; direct accept -> reject is blocked.
     expect((await call(owner.client, 'tinir_write', 'update_inquiry', { id, status: 'accepted' })).code).toBe('OK');
     expect((await sentBy(student.client)).items[0]).toMatchObject({ id, status: 'accepted' });
+    expect((await call(owner.client, 'tinir_write', 'update_inquiry', { id, status: 'rejected' })).code).toBe('INVALID_INPUT');
+    expect((await sentBy(student.client)).items[0]).toMatchObject({ id, status: 'accepted' });
+
+    // Owner returns to Pending -> student refetch sees Pending while read_at remains set, then Rejects -> Rejected.
     expect((await call(owner.client, 'tinir_write', 'update_inquiry', { id, status: 'pending' })).code).toBe('OK');
+    const afterReturn = (await sentBy(student.client)).items[0];
+    expect(afterReturn).toMatchObject({ id, status: 'pending' });
+    expect(afterReturn.read_at).toBe(afterRead.read_at);
+
     expect((await call(owner.client, 'tinir_write', 'update_inquiry', { id, status: 'rejected' })).code).toBe('OK');
     expect((await sentBy(student.client)).items[0]).toMatchObject({ id, status: 'rejected' });
+  });
+
+  it('denies unverified students and self-decisions when tracking inquiries', async () => {
+    const student = await member('student');
+    const sent = await call(student.client, 'tinir_write', 'send_inquiry', { listing_id: listingId, type: 'interest' });
+    const id = (sent.data as { id: string }).id;
+    expect((await call(student.client, 'tinir_write', 'update_inquiry', { id, status: 'accepted' })).code).toBe('FORBIDDEN');
+    expect((await sentBy(student.client)).items[0]).toMatchObject({ id, status: 'pending' });
+
+    const unverified = await member('student');
+    sql(`UPDATE auth.users SET email_confirmed_at=NULL WHERE id='${unverified.id}'`);
+    expect((await call(unverified.client, 'tinir_read', 'student_inquiries')).code).toBe('EMAIL_UNVERIFIED');
   });
 
   it('pages through the student\u2019s records', async () => {

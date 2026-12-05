@@ -77,9 +77,15 @@ export function usePagedFeed<T extends { id: string }>(
     if (refreshOnFocus) void load(latest.current.page ? 'revalidating' : 'loading');
   }, [load, refreshOnFocus]));
 
+
+  /**
+ * Rechecks all currently loaded pages without losing the user's pagination position.
+ * Useful after an update that changes an item in the feed.
+ */
   return {
     ...state,
     refresh: useCallback(() => load('refreshing'), [load]),
+    revalidate: useCallback(() => load('revalidating'), [load]),    // re-fetch every page already loaded so updates don't send the user back to page 1.
     loadMore: useCallback(() => load('loading-more'), [load]),
     retry: useCallback(() => load(retryMode(latest.current)), [load]),
   };

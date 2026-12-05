@@ -91,3 +91,32 @@ export function feedFailure(state: FeedState<{ id: string }>): 'initial' | 'refr
   if (!state.items.length) return 'initial';
   return retryMode(state) === 'loading-more' ? 'more' : 'refresh';
 }
+
+/** Records item IDs that have entered the viewport; returns `current` unchanged when nothing new appeared. */
+export function mergeVisibleIds(
+  current: ReadonlySet<string>,
+  viewableItems: readonly { item?: { id?: string } | null }[],
+): ReadonlySet<string> {
+  const unseen: string[] = [];
+  for (const entry of viewableItems) {
+    const id = entry.item?.id;
+    if (id && !current.has(id)) unseen.push(id);
+  }
+  return unseen.length ? new Set([...current, ...unseen]) : current;
+}
+
+/**
+ * Decides whether a list row should load deferred media (NFR1).
+ * The first row loads immediately so above-the-fold covers do not wait for a layout/viewability pass;
+ * rows below the fold wait until they enter the viewport.
+ */
+export function shouldLoadDeferredRow(
+  id: string,
+  index: number,
+  columns: number,
+  seenIds: ReadonlySet<string>,
+  deferOffscreenContent: boolean,
+): boolean {
+  if (!deferOffscreenContent) return true;
+  return index < Math.max(1, columns) || seenIds.has(id);
+}

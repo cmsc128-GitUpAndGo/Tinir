@@ -1,5 +1,5 @@
-import type { ReactElement, ReactNode } from 'react';
-import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { useCallback, useState, type ReactElement, type ReactNode } from 'react';
+import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View, type FlatListProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Notice } from '@/components/form';
@@ -9,9 +9,10 @@ import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import type { usePagedFeed } from '@/hooks/use-listing-feed';
 import { useTheme } from '@/hooks/use-theme';
 import { useWindowWidth } from '@/hooks/use-window-width';
-import { feedFailure } from '@/services/listing-feed';
+import { feedFailure, mergeVisibleIds, shouldLoadDeferredRow } from '@/services/listing-feed';
 
 const TWO_COLUMN_WIDTH = 720;
+const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 1 };
 
 type Feed<T extends { id: string }> = ReturnType<typeof usePagedFeed<T>>;
 
@@ -19,14 +20,16 @@ type Feed<T extends { id: string }> = ReturnType<typeof usePagedFeed<T>>;
  * Tab screen showing a paged backend list, with loading, empty, error, load-more and pull-to-refresh states.
  * `noun` is the plural used in status text, e.g. "listings".
  */
-export function PagedList<T extends { id: string }>({ feed, header, renderItem, noun, empty, grid }: {
+export function PagedList<T extends { id: string }>({ feed, header, renderItem, noun, empty, grid, deferOffscreenContent }: {
   feed: Feed<T>;
   header: ReactNode;
-  renderItem: (item: T) => ReactElement;
+  renderItem: (item: T, loadDeferredContent: boolean) => ReactElement;
   noun: string;
   empty: { title: string; body: string; action?: { label: string; onPress: () => void } };
   /** Lay items out in two columns on wide screens. */
   grid?: boolean;
+  /** Let rows start optional work when they first enter the viewport. */
+  deferOffscreenContent?: boolean;
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -38,15 +41,26 @@ export function PagedList<T extends { id: string }>({ feed, header, renderItem, 
   const revalidating = feed.status === 'revalidating';
   const showingResults = feed.status === 'ready' || revalidating;
   const failure = feedFailure(feed);
+  const [seenRows, setSeenRows] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const onViewableItemsChanged = useCallback<NonNullable<FlatListProps<T>['onViewableItemsChanged']>>(({ viewableItems }) => {
+    setSeenRows((current) => mergeVisibleIds(current, viewableItems));
+  }, []);
 
   return (
     <ThemedView style={styles.screen}>
       <FlatList
         key={columns}
         data={feed.items}
+        extraData={deferOffscreenContent ? seenRows : undefined}
         numColumns={columns}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <View style={columns > 1 ? { width: cardWidth } : styles.full}>{renderItem(item)}</View>}
+        renderItem={({ item, index }) => (
+          <View style={columns > 1 ? { width: cardWidth } : styles.full}>
+            {renderItem(item, shouldLoadDeferredRow(item.id, index, columns, seenRows, Boolean(deferOffscreenContent)))}
+          </View>
+        )}
+        viewabilityConfig={deferOffscreenContent ? VIEWABILITY_CONFIG : undefined}
+        onViewableItemsChanged={deferOffscreenContent ? onViewableItemsChanged : undefined}
         columnWrapperStyle={columns > 1 ? styles.row : undefined}
         style={styles.list}
         contentContainerStyle={[

@@ -91,7 +91,7 @@ export default function RegisterScreen() {
 
       <ThemedText type="small" themeColor="textSecondary">
         We use your details to verify your account and connect students with owners. Owner contact details are shown
-        only to logged-in users. Read how we handle your data and the conditions for using Tinir in the{' '}
+        only to logged-in users. By creating an account, you agree to the{' '}
         <Link href="/auth/privacy"><ThemedText type="linkPrimary">privacy notice and terms</ThemedText></Link>.
       </ThemedText>
       {formError ? <Notice tone="error">{formError}</Notice> : null}

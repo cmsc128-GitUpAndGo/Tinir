@@ -34,10 +34,6 @@ export default function PrivacyScreen() {
         <Item>Supabase processes sign-in, stores account and listing data, and stores listing photos. Verification emails are sent to the address you provide.</Item>
       </Section>
 
-      <Section title="Your data rights">
-        <Item>You can request access to your personal data or ask for inaccurate information to be corrected. You may also have the right to object to processing or request deletion under the Philippine Data Privacy Act.</Item>
-      </Section>
-
       <Section title="Terms">
         <Item>Give accurate information, and keep your contact number current.</Item>
         <Item>Owners may list only places they are allowed to rent out, with honest details and availability.</Item>

@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path=public,extensions;
-select plan(21);
+select plan(23);
 
 create temporary table review_fixtures (name text primary key, id uuid default gen_random_uuid());
 insert into review_fixtures(name) values('student'),('owner'),('listing');
@@ -52,5 +52,7 @@ update auth.users set email_confirmed_at=null where id=auth.uid();
 select ok(public.tinir_read('listing',jsonb_build_object('id',(select id from review_fixtures where name='listing'))) ? 'owner_contact','Unverified logged-in users retain documented contact access');
 select ok(not (public.tinir_read('listing',jsonb_build_object('id',(select id from review_fixtures where name='listing'))) ? 'price_amount'),'Unverified login never reveals hidden prices');
 select throws_ok($$select app_private.actor('student')$$,'P0001','{"code": "EMAIL_UNVERIFIED", "message": "Verify your email before continuing."}','Unverified identity cannot perform protected role actions');
+select is(app_private.distance_km(null,120,10,120),null::numeric,'Missing listing latitude does not produce a distance');
+select is(app_private.distance_km(10,null,10,120),null::numeric,'Missing listing longitude does not produce a distance');
 select * from finish();
 rollback;

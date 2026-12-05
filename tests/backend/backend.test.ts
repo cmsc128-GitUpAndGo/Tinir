@@ -185,6 +185,19 @@ describe('Supabase backend FR1–FR14 / NFR4–NFR8', () => {
     expect((await upload(owner,hiddenId,new Uint8Array(5*1024*1024+1))).status).toBe(400);
     const count=Number(sql(`SELECT count(*) FROM app_private.listing_photos WHERE listing_id='${hiddenId}' AND state='pending'`));expect(count).toBe(0);
   },120000);
+  it('rejects unsupported photo request fields and duplicate multipart identifiers', async () => {
+    const unexpected = await photoRequest(null, { operation: 'read', id: photoId, filename: 'photo.png' });
+    expect(unexpected.status).toBe(400);
+    expect(await unexpected.json()).toMatchObject({ error: { code: 'INVALID_INPUT' } });
+
+    const form = new FormData();
+    form.append('listing_id', hiddenId);
+    form.append('listing_id', visibleId);
+    form.append('file', new Blob([new Uint8Array(photoBytes)], { type: 'image/png' }), 'photo.png');
+    const duplicate = await photoRequest(owner, form);
+    expect(duplicate.status).toBe(400);
+    expect(await duplicate.json()).toMatchObject({ error: { code: 'INVALID_INPUT' } });
+  });
   it('enforces the ten-photo reservation limit without concurrent oversubscription', async () => {
     sql(`DELETE FROM app_private.request_limits WHERE actor_id='${owner.id}' AND action='upload'`);
     const reserve=()=>admin.rpc('tinir_media',{operation:'reserve',actor_id:owner.id,args:{listing_id:hiddenId}});

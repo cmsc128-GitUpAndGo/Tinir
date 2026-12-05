@@ -181,9 +181,10 @@ describe('saved properties (FR13)', () => {
   const setSaved = (c: SupabaseClient, id: string, saved: boolean) =>
     call(c, 'tinir_write', 'save_listing', { id, saved });
 
-  it('scopes bookmark status to the authenticated student, even with a supplied student ID', async () => {
+  it('scopes bookmark status to the authenticated student and rejects a supplied student ID', async () => {
     expect(await status(student.client, listingId)).toEqual({ code: 'OK', data: { saved: true } });
-    expect(await status(otherStudent.client, listingId, { student_id: student.id })).toEqual({ code: 'OK', data: { saved: false } });
+    expect(await status(otherStudent.client, listingId)).toEqual({ code: 'OK', data: { saved: false } });
+    expect((await status(otherStudent.client, listingId, { student_id: student.id })).code).toBe('INVALID_INPUT');
     expect((await status(student.client, draftId)).code).toBe('NOT_FOUND');
     expect((await status(student.client, 'not-a-uuid')).code).toBe('INVALID_INPUT');
     expect((await call(student.client, 'tinir_read', 'saved_listing_status')).code).toBe('INVALID_INPUT');

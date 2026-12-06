@@ -7,12 +7,14 @@ const PAGE_SIZE = 50;
 const MAX_PAGES = 40;
 
 /**
- * Only published listings are edited in the app. A save-draft interface is outside US1–US14 (REQUIREMENTS §
- * Availability/removal), and the server rejects edits to archived listings (FR10).
+ * Published listings and drafts can be edited. The server rejects edits to archived listings (FR10).
+ * A draft is an unfinished listing that students cannot see until the owner publishes it.
  */
-export const canEdit = (listing: Pick<ManagedListing, 'status'>): boolean => listing.status === 'published';
+export const canEdit = (listing: Pick<ManagedListing, 'status'>): boolean => listing.status === 'published' || listing.status === 'draft';
 
-/** Anything that is not already archived can be archived, including a stray unfinished listing. */
+export const isDraft = (listing: Pick<ManagedListing, 'status'>): boolean => listing.status === 'draft';
+
+/** Anything that is not already archived can be archived, drafts included. */
 export const canArchive = (listing: Pick<ManagedListing, 'status'>): boolean => listing.status !== 'archived';
 
 /**
@@ -85,8 +87,9 @@ export function formFromListing(listing: ManagedListing, reference: readonly { i
     description: listing.description ?? '',
     houseRules: listing.house_rules ?? '',
     coordinates: hasPoint ? `${lat}, ${lng}` : '',
-    // The owner already confirmed these on the map. Editing them clears the confirmation again.
-    coordinatesConfirmed: hasPoint,
+    // A published listing's pin was confirmed before it went live. A draft's may never have been, and the
+    // confirmation is not stored, so the owner checks it again before publishing. Editing it clears it too.
+    coordinatesConfirmed: hasPoint && listing.status !== 'draft',
     priceVisible: listing.price_visible,
     price: pesosText(listing.price_amount),
     pricePeriod: listing.price_period ?? 'monthly',
@@ -118,6 +121,8 @@ export interface EditApi {
   update: (id: string, changes: Partial<ListingInput>) => Promise<ManagedListing>;
   upload: (listingId: string, photo: PickedPhoto) => Promise<{ id: string }>;
   removePhoto: (listingId: string, photoId: string) => Promise<unknown>;
+  /** Only needed to publish a draft. */
+  publish?: (id: string) => Promise<ManagedListing>;
 }
 
 /** What survives a failed attempt, so a retry does not upload or remove the same photo twice. */
@@ -130,18 +135,21 @@ export interface EditProgress {
 
 export const initialEditProgress: EditProgress = { uploaded: {}, removed: [] };
 
-export type EditStep = { step: 'saving' } | { step: 'removing' } | { step: 'uploading'; index: number; total: number };
+export type EditStep = { step: 'saving' } | { step: 'removing' } | { step: 'uploading'; index: number; total: number } | { step: 'publishing' };
 
 export type EditResult =
-  | { status: 'saved'; listing: ManagedListing | null; progress: EditProgress }
-  | { status: 'failed'; stage: 'details' | 'photos'; message: string; photoErrors: Record<string, string>; progress: EditProgress };
+  /** `published` is true when a draft went live as part of this save. */
+  | { status: 'saved'; listing: ManagedListing | null; published: boolean; progress: EditProgress }
+  | { status: 'failed'; stage: 'details' | 'photos' | 'publish'; message: string; photoErrors: Record<string, string>; progress: EditProgress };
 
 /**
  * A published listing must always keep at least one photo, so replacing every photo at once is only
  * possible when there is room to add the new ones first. Returns why the plan can't work, or null.
  */
-export function photoPlanProblem(plan: { existing: number; removing: number; adding: number }): string | null {
+export function photoPlanProblem(plan: { existing: number; removing: number; adding: number; draft?: boolean }): string | null {
   const kept = plan.existing - plan.removing;
+  // A draft may have no photos yet; the one-photo rule applies when it is published.
+  if (plan.draft) return kept + plan.adding > PHOTO_MAX ? `Use up to ${PHOTO_MAX} photos.` : null;
   if (kept + plan.adding < 1) return 'Add at least one photo.';
   if (kept + plan.adding > PHOTO_MAX) return `Use up to ${PHOTO_MAX} photos.`;
   if (kept === 0 && plan.removing > 0 && plan.adding >= PHOTO_MAX) {
@@ -155,6 +163,8 @@ export function photoPlanProblem(plan: { existing: number; removing: number; add
  * photos, so when every current photo is being replaced the last one is removed only after the new photos
  * are stored.
  * A failure stops the sequence and reports where, and what was already done is kept for the retry.
+ * With `publish`, a draft goes live last, only after its details and photos are saved. If that final step
+ * fails, everything else stays saved and the listing stays a draft.
  * The server still decides ownership, verification, the archived-listing rule and the photo cap (NFR5).
  */
 export async function saveListingEdit(
@@ -165,9 +175,10 @@ export async function saveListingEdit(
   previous: EditProgress,
   api: EditApi,
   onStep: (step: EditStep) => void = () => {},
+  { publish = false }: { publish?: boolean } = {},
 ): Promise<EditResult> {
   const progress: EditProgress = { uploaded: { ...previous.uploaded }, removed: [...previous.removed] };
-  const fail = (stage: 'details' | 'photos', message: string, photoErrors: Record<string, string> = {}): EditResult =>
+  const fail = (stage: 'details' | 'photos' | 'publish', message: string, photoErrors: Record<string, string> = {}): EditResult =>
     ({ status: 'failed', stage, message, photoErrors, progress });
   let latest: ManagedListing | null = null;
 
@@ -236,5 +247,15 @@ export async function saveListingEdit(
     if (failed) return failed;
   }
 
-  return { status: 'saved', listing: latest, progress };
+  if (publish) {
+    if (!api.publish) return fail('publish', 'Publishing isn’t available right now.');
+    onStep({ step: 'publishing' });
+    try {
+      latest = await api.publish(listing.id);
+    } catch (error) {
+      return fail('publish', `${backendError(error).error.message} Your changes are saved and the listing is still a draft.`);
+    }
+  }
+
+  return { status: 'saved', listing: latest, published: publish, progress };
 }

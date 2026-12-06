@@ -86,9 +86,9 @@ describe('editing a listing: what changed', () => {
 });
 
 describe('who can edit and archive', () => {
-  it('edits only published listings; there is no draft editing', () => {
+  it('edits published listings and drafts, never archived ones', () => {
     expect(canEdit({ status: 'published' })).toBe(true);
-    expect(canEdit({ status: 'draft' })).toBe(false);
+    expect(canEdit({ status: 'draft' })).toBe(true);
     expect(canEdit({ status: 'archived' })).toBe(false);
   });
 

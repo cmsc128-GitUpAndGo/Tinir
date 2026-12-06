@@ -75,15 +75,30 @@ export function photoProblem(photo: Pick<PickedPhoto, 'type' | 'size'>): string 
 
 const tooLong = (value: string, max: number) => value.length > max ? `Use ${max.toLocaleString('en-PH')} characters or fewer.` : undefined;
 
+export type ListingCheck = { ok: true; input: ListingInput } | { ok: false; errors: ListingErrors };
+
+/** When editing, photos already stored on the listing count toward the 1–10 rule alongside the newly picked ones. */
+export interface CheckOptions { existingPhotos?: number }
+
 /**
  * FR9: checks the form and builds the create_listing request. The server repeats every rule; this gives
  * field-level feedback before anything is saved (NFR12).
  */
-export function validateListing(
-  form: ListingForm,
-  /** When editing, photos already stored on the listing count toward the 1–10 rule alongside the newly picked ones. */
-  { existingPhotos = 0 }: { existingPhotos?: number } = {},
-): { ok: true; input: ListingInput } | { ok: false; errors: ListingErrors } {
+export function validateListing(form: ListingForm, options: CheckOptions = {}): ListingCheck {
+  return check(form, false, options);
+}
+
+/**
+ * Saving a draft (FR9/FR10) asks only for what the server needs to create a listing: a title, a property
+ * type and an address. Photos, a confirmed map pin and the rest can wait until the owner publishes. What the
+ * owner has entered must still be valid, and a visible price still needs an amount, because the database
+ * refuses a visible price without one even on a draft. Publishing a draft goes through `validateListing`.
+ */
+export function validateDraft(form: ListingForm, options: CheckOptions = {}): ListingCheck {
+  return check(form, true, options);
+}
+
+function check(form: ListingForm, draft: boolean, { existingPhotos = 0 }: CheckOptions): ListingCheck {
   const errors: ListingErrors = {};
   const title = form.title.trim();
   const address = form.address.trim();
@@ -101,9 +116,10 @@ export function validateListing(
   errors.houseRules = tooLong(houseRules, LIMITS.houseRules);
 
   const point = parseCoordinates(form.coordinates);
-  if (!form.coordinates.trim()) errors.coordinates = 'Enter the coordinates so students can find the place.';
-  else if (!point) errors.coordinates = 'Enter latitude and longitude, like 10.643500, 122.228500.';
-  else if (!form.coordinatesConfirmed) errors.coordinatesConfirmed = 'Check the pin on the map, then confirm it.';
+  if (!form.coordinates.trim()) {
+    if (!draft) errors.coordinates = 'Enter the coordinates so students can find the place.';
+  } else if (!point) errors.coordinates = 'Enter latitude and longitude, like 10.643500, 122.228500.';
+  else if (!draft && !form.coordinatesConfirmed) errors.coordinatesConfirmed = 'Check the pin on the map, then confirm it.';
 
   // A hidden price may be left blank. An entered amount is kept for the owner only (FR6, FR9).
   const amount = centavos(form.price);
@@ -118,7 +134,7 @@ export function validateListing(
   if (slotsText && (!/^\d+$/.test(slotsText) || slots! > LIMITS.slots)) errors.slots = `Enter a whole number from 0 to ${LIMITS.slots}.`;
 
   const photoCount = existingPhotos + form.photos.length;
-  if (photoCount < PHOTO_MIN) errors.photos = 'Add at least one photo.';
+  if (!draft && photoCount < PHOTO_MIN) errors.photos = 'Add at least one photo.';
   else if (photoCount > PHOTO_MAX) errors.photos = `Use up to ${PHOTO_MAX} photos.`;
   else if (form.photos.some((photo) => photoProblem(photo))) errors.photos = 'Remove the photos marked as unsupported.';
 
@@ -134,8 +150,8 @@ export function validateListing(
       area,
       description,
       house_rules: houseRules,
-      latitude: point!.latitude,
-      longitude: point!.longitude,
+      latitude: point ? point.latitude : null,
+      longitude: point ? point.longitude : null,
       price_visible: form.priceVisible,
       price_amount: amount,
       price_period: form.pricePeriod,

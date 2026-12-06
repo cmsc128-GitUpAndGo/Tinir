@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Listing } from '../src/services/contracts';
 import {
+  countLabel,
   FEED_PAGE_SIZE,
   feedFailure,
   feedReducer,
@@ -159,5 +160,13 @@ describe('deferred offscreen cover loading (NFR1)', () => {
     const updated = mergeVisibleIds(initial, [{ item: { id: 'a' } }, { item: { id: 'b' } }, { item: null }]);
     expect(updated).not.toBe(initial);
     expect([...updated]).toEqual(['a', 'b']);
+  });
+});
+
+describe('countLabel (NFR11)', () => {
+  it('uses the singular for one and the plural otherwise', () => {
+    expect(countLabel(1, ['inquiry', 'inquiries'])).toBe('1 inquiry');
+    expect(countLabel(0, ['inquiry', 'inquiries'])).toBe('0 inquiries');
+    expect(countLabel(1200, ['place', 'places'])).toBe('1,200 places');
   });
 });

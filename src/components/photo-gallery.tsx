@@ -1,51 +1,83 @@
 import { Image } from 'expo-image';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
-  Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance,
+  Modal, Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { IconButton } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
+import { Icon } from '@/components/ui/icon';
 import { Spacing } from '@/constants/theme';
 import { usePhotoUrl } from '@/hooks/use-photo-url';
+import { useTheme } from '@/hooks/use-theme';
 import type { Photo } from '@/services/contracts';
 
 /**
- * Swipeable listing photos (FR6). Photos are requested one ahead of the one shown, so opening a listing does
- * not fetch all ten signed URLs at once. Previous/Next buttons make it usable without swiping (NFR11).
+ * Swipeable listing photos (FR6), full width at the top of a listing. Photos are requested one ahead of the
+ * one shown, so opening a listing does not fetch all ten signed URLs at once. Previous/Next buttons make it
+ * usable without swiping, and tapping a photo opens it full screen (NFR11). `overlay` draws on top, such as
+ * the back and save buttons.
  */
-export function PhotoGallery({ photos, title }: { photos: Photo[]; title: string }) {
+export function PhotoGallery({ photos, title, overlay, height = 280 }: { photos: Photo[]; title: string; overlay?: ReactNode; height?: number }) {
   const ordered = [...photos].sort((a, b) => a.sort_order - b.sort_order);
-  const scroller = useRef<ScrollViewInstance>(null);
-  const [width, setWidth] = useState(0);
-  const [index, setIndex] = useState(0);
-  const [reached, setReached] = useState(0);
+  const [viewer, setViewer] = useState<number | null>(null);
+  const theme = useTheme();
 
   if (ordered.length === 0) {
     return (
-      <ThemedView type="backgroundSelected" style={[styles.frame, styles.center]}>
-        <ThemedText type="small" themeColor="textSecondary">No photos available</ThemedText>
-      </ThemedView>
+      <View style={[styles.frame, { height, backgroundColor: theme.backgroundElement }]}>
+        <View style={styles.center}>
+          <Icon name="photo" size={28} color="textSecondary" />
+          <ThemedText type="small" themeColor="textSecondary">No photos yet</ThemedText>
+        </View>
+        {overlay}
+      </View>
     );
   }
 
-  const show = (next: number) => {
-    const clamped = Math.max(0, Math.min(ordered.length - 1, next));
+  return (
+    <>
+      <Pager photos={ordered} title={title} height={height} onOpen={setViewer} overlay={overlay} />
+      <Modal visible={viewer !== null} animationType="fade" onRequestClose={() => setViewer(null)} statusBarTranslucent>
+        <FullScreen photos={ordered} title={title} start={viewer ?? 0} onClose={() => setViewer(null)} />
+      </Modal>
+    </>
+  );
+}
+
+function Pager({ photos, title, height, onOpen, overlay, start = 0, fill }: {
+  photos: Photo[]; title: string; height?: number; onOpen?: (index: number) => void; overlay?: ReactNode; start?: number;
+  /** Fill the parent and letterbox photos, for the full-screen viewer. */
+  fill?: boolean;
+}) {
+  const scroller = useRef<ScrollViewInstance>(null);
+  const [width, setWidth] = useState(0);
+  const [index, setIndex] = useState(start);
+  const [reached, setReached] = useState(start);
+
+  const show = (next: number, animated = true) => {
+    const clamped = Math.max(0, Math.min(photos.length - 1, next));
     setIndex(clamped);
     setReached((value) => Math.max(value, clamped));
-    scroller.current?.scrollTo({ x: clamped * width, animated: true });
+    scroller.current?.scrollTo({ x: clamped * width, animated });
   };
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!width) return;
     const current = Math.round(event.nativeEvent.contentOffset.x / width);
-    if (current !== index && current >= 0 && current < ordered.length) {
+    if (current !== index && current >= 0 && current < photos.length) {
       setIndex(current);
       setReached((value) => Math.max(value, current));
     }
   };
 
   return (
-    <View style={styles.frame} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+    <View style={[styles.frame, fill ? styles.fill : { height }]}
+      onLayout={(event) => {
+        const next = event.nativeEvent.layout.width;
+        setWidth(next);
+        if (start) requestAnimationFrame(() => scroller.current?.scrollTo({ x: start * next, animated: false }));
+      }}>
       <ScrollView
         ref={scroller}
         horizontal
@@ -54,80 +86,76 @@ export function PhotoGallery({ photos, title }: { photos: Photo[]; title: string
         onScroll={onScroll}
         scrollEventThrottle={32}
         accessibilityLabel={`Photos of ${title}`}>
-        {ordered.map((photo, i) => (
-          <View key={photo.id} style={{ width, height: '100%' }}>
-            <GalleryPhoto
-              id={i <= reached + 1 ? photo.id : undefined}
-              label={`Photo ${i + 1} of ${ordered.length} of ${title}`}
-            />
-          </View>
+        {photos.map((photo, i) => (
+          <Pressable key={photo.id} style={{ width, height: '100%' }} disabled={!onOpen} onPress={() => onOpen?.(i)}
+            accessibilityRole={onOpen ? 'imagebutton' : 'image'} accessibilityHint={onOpen ? 'Opens the photo full screen' : undefined}
+            accessibilityLabel={`Photo ${i + 1} of ${photos.length} of ${title}`}>
+            <GalleryPhoto id={i <= reached + 1 ? photo.id : undefined} fit={fill ? 'contain' : 'cover'} />
+          </Pressable>
         ))}
       </ScrollView>
-      {ordered.length > 1 && (
+      {photos.length > 1 && (
         <>
-          <View style={styles.counter}>
-            <ThemedText type="smallBold" style={styles.counterText} accessibilityLiveRegion="polite">
-              {index + 1} / {ordered.length}
+          <View style={styles.counter} pointerEvents="none">
+            <ThemedText type="caption" style={styles.counterText} accessibilityLiveRegion="polite">
+              {index + 1} / {photos.length}
             </ThemedText>
           </View>
-          {index > 0 && <Arrow side="left" label="Previous photo" onPress={() => show(index - 1)} />}
-          {index < ordered.length - 1 && <Arrow side="right" label="Next photo" onPress={() => show(index + 1)} />}
+          {index > 0 && <View style={[styles.arrow, styles.left]}><IconButton icon="back" label="Previous photo" tone="overlay" onPress={() => show(index - 1)} /></View>}
+          {index < photos.length - 1 && <View style={[styles.arrow, styles.right]}><IconButton icon="forward" label="Next photo" tone="overlay" onPress={() => show(index + 1)} /></View>}
         </>
       )}
+      {overlay}
     </View>
   );
 }
 
-function GalleryPhoto({ id, label }: { id: string | undefined; label: string }) {
+function FullScreen({ photos, title, start, onClose }: { photos: Photo[]; title: string; start: number; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={styles.viewer}>
+      <Pager photos={photos} title={title} start={start} fill />
+      <View style={[styles.close, { top: insets.top + Spacing.two }]}>
+        <IconButton icon="close" label="Close photos" tone="overlay" onPress={onClose} />
+      </View>
+    </View>
+  );
+}
+
+function GalleryPhoto({ id, fit }: { id: string | undefined; fit: 'cover' | 'contain' }) {
   const { url, failed } = usePhotoUrl(id);
+  const theme = useTheme();
   if (url && id) {
     return (
       <Image
         source={{ uri: url, cacheKey: `listing-photo-${id}` }}
         style={StyleSheet.absoluteFill}
-        contentFit="cover"
+        contentFit={fit}
         cachePolicy="memory-disk"
-        transition={150}
-        accessible
-        accessibilityLabel={label}
+        transition={200}
         accessibilityIgnoresInvertColors
       />
     );
   }
   return (
-    <ThemedView type="backgroundSelected" style={[StyleSheet.absoluteFill, styles.center]}>
-      <ThemedText type="small" themeColor="textSecondary">{failed ? 'Photo unavailable' : 'Loading photo…'}</ThemedText>
-    </ThemedView>
-  );
-}
-
-function Arrow({ side, label, onPress }: { side: 'left' | 'right'; label: string; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      hitSlop={8}
-      style={({ pressed }) => [styles.arrow, side === 'left' ? styles.left : styles.right, pressed && styles.pressed]}>
-      <ThemedText style={styles.arrowText}>{side === 'left' ? '‹' : '›'}</ThemedText>
-    </Pressable>
+    <View style={[StyleSheet.absoluteFill, styles.center, { backgroundColor: fit === 'contain' ? '#000' : theme.backgroundElement }]}>
+      {failed ? <ThemedText type="small" themeColor="textSecondary">Photo unavailable</ThemedText> : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  frame: { width: '100%', aspectRatio: 4 / 3, borderRadius: Spacing.three, overflow: 'hidden' },
-  center: { alignItems: 'center', justifyContent: 'center' },
+  frame: { width: '100%', overflow: 'hidden' },
+  fill: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.one },
   counter: {
-    position: 'absolute', bottom: Spacing.two, right: Spacing.two, backgroundColor: 'rgba(0,0,0,0.6)',
-    paddingHorizontal: Spacing.two, paddingVertical: Spacing.half, borderRadius: Spacing.two, pointerEvents: 'none',
+    position: 'absolute', bottom: Spacing.two, right: Spacing.two, backgroundColor: 'rgba(14,17,22,0.6)',
+    paddingHorizontal: Spacing.two, paddingVertical: 2, borderRadius: 999,
   },
-  counterText: { color: '#ffffff' },
-  arrow: {
-    position: 'absolute', top: '50%', marginTop: -22, width: 44, height: 44, borderRadius: 22,
-    backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center',
-  },
+  counterText: { color: '#ffffff', fontWeight: 600 },
+  arrow: { position: 'absolute', top: '50%', marginTop: -20 },
   left: { left: Spacing.two },
   right: { right: Spacing.two },
-  arrowText: { color: '#ffffff', fontSize: 28, lineHeight: 32 },
-  pressed: { opacity: 0.7 },
+  viewer: { flex: 1, backgroundColor: '#000' },
+  close: { position: 'absolute', left: Spacing.three },
 });

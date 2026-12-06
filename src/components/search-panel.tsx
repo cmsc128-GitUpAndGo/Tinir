@@ -1,20 +1,21 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { FilterChip } from '@/components/filter-chip';
-import { Notice, TextField } from '@/components/form';
+import { Button, Notice, TextField } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
+import { Sheet } from '@/components/ui/sheet';
 import { Spacing } from '@/constants/theme';
 import { useAmenities } from '@/hooks/use-amenities';
 import type { PropertyType } from '@/services/contracts';
 import { propertyTypeLabel } from '@/services/listing-format';
-import { activeFilterCount, KEYWORD_MAX, type SearchErrors, type SearchForm } from '@/services/listing-search';
+import { activeFilterCount, KEYWORD_MAX, priceRangeLabel, type SearchErrors, type SearchForm } from '@/services/listing-search';
 
 const TYPES: PropertyType[] = ['bedspace', 'room', 'apartment'];
 
 /**
- * Keyword search plus type, price and amenity filters for Browse (FR12). The filters fold away behind a
- * button so the feed stays visible on 360px phones (NFR2).
+ * Keyword search plus type, price and amenity filters for Browse (FR12). Filters live in a sheet so the feed
+ * stays in view on 360px phones (NFR2); the ones in use show as chips that remove themselves when tapped.
  */
 export function SearchPanel({ form, errors, priceRangeActive, onChange, onClear }: {
   form: SearchForm;
@@ -26,63 +27,71 @@ export function SearchPanel({ form, errors, priceRangeActive, onChange, onClear 
 }) {
   const [open, setOpen] = useState(false);
   const count = activeFilterCount(form);
-  const anything = count > 0 || form.q.trim().length > 0;
+  const price = priceRangeLabel(form);
   const toggleAmenity = (name: string) =>
     onChange({ amenities: form.amenities.includes(name) ? form.amenities.filter((a) => a !== name) : [...form.amenities, name] });
 
   return (
     <View style={styles.panel}>
-      <TextField label="Search listings" value={form.q} onChangeText={(q) => onChange({ q })} error={errors.q}
-        placeholder="Title, street, or area" returnKeyType="search" autoCorrect={false} autoCapitalize="none"
+      <TextField label="Search listings" hideLabel icon="search" value={form.q} onChangeText={(q) => onChange({ q })} error={errors.q}
+        placeholder="Street, barangay or title" returnKeyType="search" autoCorrect={false} autoCapitalize="none"
         maxLength={KEYWORD_MAX} />
 
-      <View style={styles.row}>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)}
-          style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
-          <ThemedText type="linkPrimary">{open ? 'Hide filters' : 'Filters'}{count ? ` (${count})` : ''}</ThemedText>
-        </Pressable>
-        {anything && (
-          <Pressable accessibilityRole="button" onPress={onClear} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+        <FilterChip role="button" icon="filters" label={count ? `Filters · ${count}` : 'Filters'} selected={false}
+          accessibilityLabel={count ? `Filters, ${count} on` : 'Filters'} onPress={() => setOpen(true)} />
+        {form.type ? <FilterChip removable selected label={propertyTypeLabel(form.type)} onPress={() => onChange({ type: null })} /> : null}
+        {price ? <FilterChip removable selected label={price} onPress={() => onChange({ minPrice: '', maxPrice: '' })} /> : null}
+        {form.amenities.map((name) => <FilterChip key={name} removable selected label={name} onPress={() => toggleAmenity(name)} />)}
+        {count > 1 ? (
+          <Pressable accessibilityRole="button" onPress={onClear} style={styles.clear} hitSlop={8}>
             <ThemedText type="linkPrimary">Clear all</ThemedText>
           </Pressable>
-        )}
-      </View>
+        ) : null}
+      </ScrollView>
 
-      {open && (
-        <View style={styles.filters}>
-          <View style={styles.group} accessibilityRole="radiogroup" accessibilityLabel="Property type">
-            <ThemedText type="smallBold">Property type</ThemedText>
-            <View style={styles.chips}>
-              <FilterChip role="radio" label="Any" selected={form.type === null} onPress={() => onChange({ type: null })} />
-              {TYPES.map((type) => (
-                <FilterChip key={type} role="radio" label={propertyTypeLabel(type)} selected={form.type === type}
-                  onPress={() => onChange({ type })} />
-              ))}
-            </View>
-          </View>
-
-          <View style={styles.group}>
-            <ThemedText type="smallBold">Price (₱)</ThemedText>
-            <View style={styles.prices}>
-              <View style={styles.price}>
-                <TextField label="Minimum" value={form.minPrice} onChangeText={(minPrice) => onChange({ minPrice })}
-                  error={errors.minPrice} placeholder="0" keyboardType="decimal-pad" inputMode="decimal" maxLength={12} />
-              </View>
-              <View style={styles.price}>
-                <TextField label="Maximum" value={form.maxPrice} onChangeText={(maxPrice) => onChange({ maxPrice })}
-                  error={errors.maxPrice} placeholder="Any" keyboardType="decimal-pad" inputMode="decimal" maxLength={12} />
-              </View>
-            </View>
-            <ThemedText type="small" themeColor="textSecondary">Compares the listed amount, per month or per semester.</ThemedText>
-          </View>
-
-          <AmenityFilter selected={form.amenities} onToggle={toggleAmenity} />
-        </View>
-      )}
-
+      {(errors.minPrice || errors.maxPrice) && !open ? (
+        <Notice tone="error">{errors.minPrice ?? errors.maxPrice}</Notice>
+      ) : null}
       {priceRangeActive && (
         <Notice tone="info">Listings that don’t show a price are left out while a price range is set.</Notice>
       )}
+
+      <Sheet visible={open} title="Filters" onClose={() => setOpen(false)}
+        footer={(
+          <>
+            <View style={styles.flex}><Button variant="secondary" label="Clear all" onPress={onClear} disabled={!count} /></View>
+            <View style={styles.flex}><Button label="Show places" onPress={() => setOpen(false)} /></View>
+          </>
+        )}>
+        <View style={styles.group} accessibilityRole="radiogroup" accessibilityLabel="Property type">
+          <ThemedText type="smallBold">Property type</ThemedText>
+          <View style={styles.chips}>
+            <FilterChip role="radio" label="Any" selected={form.type === null} onPress={() => onChange({ type: null })} />
+            {TYPES.map((type) => (
+              <FilterChip key={type} role="radio" label={propertyTypeLabel(type)} selected={form.type === type}
+                onPress={() => onChange({ type })} />
+            ))}
+          </View>
+        </View>
+
+        <View style={styles.group}>
+          <ThemedText type="smallBold">Price, ₱</ThemedText>
+          <View style={styles.prices}>
+            <View style={styles.flex}>
+              <TextField label="Minimum" value={form.minPrice} onChangeText={(minPrice) => onChange({ minPrice })}
+                error={errors.minPrice} placeholder="0" keyboardType="decimal-pad" inputMode="decimal" maxLength={12} />
+            </View>
+            <View style={styles.flex}>
+              <TextField label="Maximum" value={form.maxPrice} onChangeText={(maxPrice) => onChange({ maxPrice })}
+                error={errors.maxPrice} placeholder="Any" keyboardType="decimal-pad" inputMode="decimal" maxLength={12} />
+            </View>
+          </View>
+          <ThemedText type="caption" themeColor="textSecondary">Compares the listed amount, per month or per semester.</ThemedText>
+        </View>
+
+        <AmenityFilter selected={form.amenities} onToggle={toggleAmenity} />
+      </Sheet>
     </View>
   );
 }
@@ -94,11 +103,9 @@ function AmenityFilter({ selected, onToggle }: { selected: string[]; onToggle: (
       <ThemedText type="smallBold">Amenities</ThemedText>
       {status === 'loading' && <ThemedText type="small" themeColor="textSecondary">Loading amenities…</ThemedText>}
       {status === 'error' && (
-        <View style={styles.row}>
+        <View style={styles.chips}>
           <ThemedText type="small" themeColor="textSecondary">Couldn’t load amenities.</ThemedText>
-          <Pressable accessibilityRole="button" onPress={retry} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
-            <ThemedText type="linkPrimary">Try again</ThemedText>
-          </Pressable>
+          <Button compact variant="ghost" label="Try again" onPress={retry} />
         </View>
       )}
       {status === 'ready' && (
@@ -107,7 +114,7 @@ function AmenityFilter({ selected, onToggle }: { selected: string[]; onToggle: (
         </View>
       )}
       {selected.length > 1 && (
-        <ThemedText type="small" themeColor="textSecondary">Shows listings that have all selected amenities.</ThemedText>
+        <ThemedText type="caption" themeColor="textSecondary">Shows listings that have all selected amenities.</ThemedText>
       )}
     </View>
   );
@@ -115,12 +122,10 @@ function AmenityFilter({ selected, onToggle }: { selected: string[]; onToggle: (
 
 const styles = StyleSheet.create({
   panel: { gap: Spacing.two },
-  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.four, flexWrap: 'wrap' },
-  link: { minHeight: 44, justifyContent: 'center' },
-  pressed: { opacity: 0.7 },
-  filters: { gap: Spacing.four, paddingVertical: Spacing.two },
+  flex: { flex: 1, minWidth: 0 },
+  chipRow: { gap: Spacing.two, alignItems: 'center', paddingVertical: Spacing.one },
+  clear: { minHeight: 36, justifyContent: 'center', paddingHorizontal: Spacing.one },
   group: { gap: Spacing.two },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
   prices: { flexDirection: 'row', gap: Spacing.three },
-  price: { flex: 1, minWidth: 0 },
 });

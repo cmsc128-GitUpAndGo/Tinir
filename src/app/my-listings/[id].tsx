@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExistingPhotos } from '@/components/existing-photos';
 import { Button, Notice } from '@/components/form';
 import { ListingFormFields, Section } from '@/components/listing-form-fields';
+import { StatusHeader } from '@/components/listing-status';
 import { PhotoPicker } from '@/components/photo-picker';
 import { RoleGate } from '@/components/role-gate';
 import { ThemedText } from '@/components/themed-text';
@@ -16,11 +17,11 @@ import { useOwnListing } from '@/hooks/use-own-listing';
 import { listings } from '@/services/backend';
 import type { ManagedListing } from '@/services/contracts';
 import {
-  canEdit, changedFields, formFromListing, initialEditProgress, inputFromListing, photoPlanProblem, saveListingEdit,
+  canEdit, changedFields, formFromListing, initialEditProgress, inputFromListing, isDraft, photoPlanProblem, saveListingEdit,
   type EditApi, type EditProgress, type EditStep,
 } from '@/services/listing-edit';
 import { markListingsChanged } from '@/services/listing-changes';
-import { validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
+import { validateDraft, validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
 import { media } from '@/services/media';
 
 const api: EditApi = {
@@ -28,6 +29,7 @@ const api: EditApi = {
   // Web hands over the browser File; native uploads stream the local file by URI.
   upload: (id: string, photo: PickedPhoto) => media.upload(id, photo.file ?? { uri: photo.uri, name: photo.name, type: photo.type }),
   removePhoto: media.remove,
+  publish: listings.publish,
 };
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/my-listings'));
@@ -35,10 +37,14 @@ const goBack = () => (router.canGoBack() ? router.back() : router.replace('/my-l
 function stepLabel(step: EditStep): string {
   if (step.step === 'saving') return 'Saving your changes…';
   if (step.step === 'removing') return 'Removing photos…';
+  if (step.step === 'publishing') return 'Publishing…';
   return `Uploading photo ${step.index} of ${step.total}…`;
 }
 
-/** FR10: a verified owner edits one of their own listings: details, photos, price visibility and availability. */
+/**
+ * FR10: a verified owner edits one of their own listings: details, photos, price visibility and availability.
+ * A draft can be saved as often as needed and published once it is complete; a live listing is just saved.
+ */
 export default function EditListingScreen() {
   return <RoleGate area="my-listings">{(profile) => <EditLoader key={profile.id} />}</RoleGate>;
 }
@@ -73,7 +79,7 @@ function EditLoader() {
         <Notice tone="info">
           {state.listing.status === 'archived'
             ? 'This listing is archived. Archived listings can’t be edited or shown to students again.'
-            : 'Only published listings can be edited.'}
+            : 'This listing can’t be edited.'}
         </Notice>
         <Button variant="secondary" label="Back to my listings" onPress={() => router.dismissTo('/my-listings')} />
       </Layout>
@@ -103,6 +109,9 @@ function EditForm({ listing, reference }: { listing: ManagedListing; reference: 
   const progress = useRef<EditProgress>(initialEditProgress);
   const [saved, setSaved] = useState<EditProgress>(initialEditProgress);
   const busy = step !== null;
+  const draft = isDraft(listing);
+  // Which button started the work, so only that one shows the spinner.
+  const [action, setAction] = useState<'save' | 'publish' | null>(null);
 
   const set = <K extends keyof ListingForm>(key: K, value: ListingForm[K]) => {
     setForm((current) => ({
@@ -124,32 +133,39 @@ function EditForm({ listing, reference }: { listing: ManagedListing; reference: 
     setErrors((current) => ({ ...current, photos: undefined }));
   };
 
-  const submit = async () => {
+  // `publish` is only for a draft: it goes live once everything is saved. Otherwise a draft is kept as a draft.
+  const submit = async (publish: boolean) => {
     setFormError(null);
-    const checked = validateListing(form, { existingPhotos: listing.photos.length - removed.size });
+    // Saving a draft asks for a title, type and address. Publishing, and editing a live listing, ask for everything.
+    const complete = !draft || publish;
+    const checked = (complete ? validateListing : validateDraft)(form, { existingPhotos: listing.photos.length - removed.size });
     if (!checked.ok) {
       setErrors(checked.errors);
-      setFormError('Check the highlighted fields.');
+      setFormError(publish ? 'Finish the highlighted fields to publish. You can save the draft in the meantime.' : 'Check the highlighted fields.');
       return;
     }
-    const plan = photoPlanProblem({ existing: listing.photos.length, removing: removed.size, adding: form.photos.length });
+    const plan = photoPlanProblem({ existing: listing.photos.length, removing: removed.size, adding: form.photos.length, draft: draft && !publish });
     if (plan) {
       setErrors({ photos: plan });
       setFormError('Check the photos.');
       return;
     }
     const unchanged = !Object.keys(changedFields(before, checked.input)).length && !removed.size && !form.photos.length && !saved.removed.length;
-    if (unchanged) {
+    // Nothing to save, but a draft the owner wants to publish still has to go live.
+    if (unchanged && !publish) {
       goBack();
       return;
     }
     setPhotoErrors({});
-    const result = await saveListingEdit(listing, before, checked.input, { remove: [...removed], add: form.photos }, progress.current, api, setStep);
+    setAction(publish ? 'publish' : 'save');
+    const result = await saveListingEdit(listing, before, checked.input, { remove: [...removed], add: form.photos }, progress.current, api, setStep, { publish });
     setStep(null);
+    setAction(null);
     progress.current = result.progress;
     setSaved(result.progress);
-    // Anything saved before a later step failed is already live, so other screens should load it again.
-    if (result.status === 'saved' || result.stage !== 'details') markListingsChanged(listing.id, result.status === 'saved' ? 'Changes saved.' : undefined);
+    // Anything saved before a later step failed is already stored, so other screens should load it again.
+    const notice = result.status === 'saved' ? (result.published ? 'Listing published. Students can find it now.' : draft ? 'Draft saved.' : 'Changes saved.') : undefined;
+    if (result.status === 'saved' || result.stage !== 'details') markListingsChanged(listing.id, notice);
     if (result.status === 'saved') {
       // Pop this screen so My listings is the one on top, not a second copy of it.
       router.dismissTo('/my-listings');
@@ -159,11 +175,12 @@ function EditForm({ listing, reference }: { listing: ManagedListing; reference: 
     setFormError(result.message);
   };
 
-  const priceWillHide = listing.price_visible && !form.priceVisible;
+  const priceWillHide = !draft && listing.price_visible && !form.priceVisible;
   const keptPhotos = listing.photos.filter((photo) => !removed.has(photo.id));
 
   return (
-    <Layout title="Edit listing">
+    <Layout title={draft ? 'Edit draft' : 'Edit listing'}>
+      {draft && <StatusHeader status="draft" />}
       <ListingFormFields form={form} errors={errors} busy={busy} onChange={set}
         onToggleCoordinatesConfirmed={() => { setForm((c) => ({ ...c, coordinatesConfirmed: !c.coordinatesConfirmed })); setErrors((c) => ({ ...c, coordinatesConfirmed: undefined })); }} />
       {priceWillHide && <Notice tone="info">Right after you save, students will see “Contact owner for price” instead of the amount.</Notice>}
@@ -180,7 +197,17 @@ function EditForm({ listing, reference }: { listing: ManagedListing; reference: 
         </View>
       )}
       {formError && !busy ? <Notice tone="error">{formError}</Notice> : null}
-      <Button label="Save changes" onPress={submit} busy={busy} />
+      {draft ? (
+        <>
+          <ThemedText type="small" themeColor="textSecondary">
+            To publish, a listing needs a title, property type, address, a confirmed map pin and at least one photo.
+          </ThemedText>
+          <Button label="Publish listing" onPress={() => submit(true)} busy={busy && action === 'publish'} disabled={busy} />
+          <Button variant="secondary" label="Save draft" onPress={() => submit(false)} busy={busy && action === 'save'} disabled={busy} />
+        </>
+      ) : (
+        <Button label="Save changes" onPress={() => submit(false)} busy={busy} />
+      )}
       <Button variant="secondary" label="Cancel" onPress={goBack} disabled={busy} />
     </Layout>
   );

@@ -8,7 +8,7 @@ import { Spacing } from '@/constants/theme';
 import { listings } from '@/services/backend';
 import type { ManagedListing } from '@/services/contracts';
 import { backendError } from '@/services/errors';
-import { canArchive, canEdit } from '@/services/listing-edit';
+import { canArchive, canEdit, isDraft } from '@/services/listing-edit';
 import { markListingsChanged, takeListingNotice } from '@/services/listing-changes';
 import { formatDate } from '@/services/listing-format';
 
@@ -48,22 +48,20 @@ export function OwnerActions({ listing, onChanged }: { listing: ManagedListing; 
   const updated = formatDate(listing.updated_at);
   const editable = canEdit(listing);
   const archivable = canArchive(listing);
+  const draft = isDraft(listing);
 
   return (
     <View style={styles.group}>
       {updated ? <ThemedText type="small" themeColor="textSecondary">Last updated {updated}</ThemedText> : null}
       {message && <View accessibilityLiveRegion="polite"><Notice tone={message.tone}>{message.text}</Notice></View>}
-      {listing.status === 'draft' && (
-        <ThemedText type="small" themeColor="textSecondary">Never published, so students can’t see it. You can archive it to clear it away.</ThemedText>
-      )}
       {(editable || archivable) && !confirming && (
         <View style={styles.row}>
           {editable && (
             <View style={styles.action}>
-              <Button variant="secondary" label="Edit" disabled={busy} onPress={() => router.push(`/my-listings/${listing.id}`)} />
+              <Button variant={draft ? 'primary' : 'secondary'} label={draft ? 'Continue editing' : 'Edit'} disabled={busy} onPress={() => router.push(`/my-listings/${listing.id}`)} />
             </View>
           )}
-          {editable && (
+          {editable && !draft && (
             <View style={styles.action}>
               <Button variant="secondary" label={full ? 'Mark as available' : 'Mark as full'} busy={busy}
                 onPress={() => run(() => listings.update(listing.id, { availability_status: full ? 'available' : 'full' }),
@@ -81,7 +79,9 @@ export function OwnerActions({ listing, onChanged }: { listing: ManagedListing; 
         <View style={styles.group} accessibilityRole="alert">
           {/* One string, not text mixed with {title}: Notice only styles a single string child. */}
           <Notice tone="error">
-            {`Archive “${listing.title}”? Students will no longer see it, including in their saved listings. An archived listing can’t be edited or shown again.`}
+            {draft
+              ? `Archive the draft “${listing.title}”? It will be cleared from your active listings. An archived listing can’t be edited or published.`
+              : `Archive “${listing.title}”? Students will no longer see it, including in their saved listings. An archived listing can’t be edited or shown again.`}
           </Notice>
           <View style={styles.row}>
             <View style={styles.action}>

@@ -183,7 +183,7 @@ The detail response includes an allowlisted owner name, phone number and email o
 | S9 abuse controls | Auth signup/sign-in/verification limits configured; 10 inquiry attempts and 10 upload reservations per user/minute; 30 other mutation attempts share one user/minute bucket. Failed operations consume a hit while their application writes roll back. The counter is enforced in the RPC gateway, including direct calls. |
 | NFR1–2, NFR10–12 | Backend supports pagination and safe errors, but mobile performance, responsive screens, browsers, and UI feedback require the feature screens and their own evidence. |
 
-The earlier 500-concurrent-user, API-latency, 99%-uptime, WCAG, SUS, and coverage numbers remain proposed engineering targets, not results proven by backend setup. Full chat, password reset UI, admin moderation, account-deletion flows, draft-saving UI, sorting, and a full map browser remain follow-ups.
+The earlier 500-concurrent-user, API-latency, 99%-uptime, WCAG, SUS, and coverage numbers remain proposed engineering targets, not results proven by backend setup. Full chat, password reset UI, admin moderation, account-deletion flows, sorting, and a full map browser remain follow-ups.
 
 ## 7. Tests and Local Operation
 

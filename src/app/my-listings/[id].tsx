@@ -21,6 +21,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { listings } from '@/services/backend';
 import type { ManagedListing, Photo } from '@/services/contracts';
 import { backendError } from '@/services/errors';
+import { markListingsChanged } from '@/services/listing-changes';
 import { PHOTO_MAX, photoProblem, toListingForm, validateListingDetails, type ListingErrors, type ListingForm } from '@/services/listing-form';
 import { media } from '@/services/media';
 import { findOwnListing } from '@/services/owner-listings';
@@ -105,6 +106,7 @@ function Editor({ listing, amenityIds, onChange }: {
     if (!checked.ok) { setErrors(checked.errors); setError('Check the highlighted fields.'); return false; }
     try {
       onChange(await listings.update(listing.id, checked.input));
+      markListingsChanged();
       setDirty(false);
       return true;
     } catch (failure) {
@@ -119,6 +121,7 @@ function Editor({ listing, amenityIds, onChange }: {
       if (!(await save())) return;
       if (kind === 'save') { show({ message: 'Changes saved' }); return; }
       const published = await listings.publish(listing.id);
+      markListingsChanged();
       onChange(published);
       show({ message: 'Your listing is live' });
     } catch (failure) {
@@ -132,8 +135,9 @@ function Editor({ listing, amenityIds, onChange }: {
     setBusy('archive');
     try {
       await listings.archive(listing.id);
+      markListingsChanged();
       setArchiving(false);
-      router.replace('/my-listings');
+      router.dismissTo('/my-listings');
     } catch (failure) {
       setError(backendError(failure).error.message);
       setArchiving(false);

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ListingCard } from '@/components/listing-card';
 import { PagedList } from '@/components/paged-list';
@@ -8,6 +9,7 @@ import { ListingCardSkeleton } from '@/components/ui/parts';
 import { useListingFeed } from '@/hooks/use-listing-feed';
 import { useViewer } from '@/lib/viewer-provider';
 import type { ListingFilters } from '@/services/contracts';
+import { listingsVersion } from '@/services/listing-changes';
 import { emptySearch, hasPriceRange, isFiltered, toFilters, type SearchErrors, type SearchForm } from '@/services/listing-search';
 
 /** Typing pauses this long before the results change, so each keystroke is not a request. */
@@ -19,6 +21,15 @@ export default function BrowseScreen() {
   const [errors, setErrors] = useState<SearchErrors>({});
   const feed = useListingFeed(applied);
   const guest = useViewer().viewer.kind === 'guest';
+
+  // An owner who changed a listing (price, availability, archive) sees the new version when they come back here.
+  const seenVersion = useRef(listingsVersion());
+  const { refresh } = feed;
+  useFocusEffect(useCallback(() => {
+    if (seenVersion.current === listingsVersion()) return;
+    seenVersion.current = listingsVersion();
+    refresh();
+  }, [refresh]));
 
   // Apply the form once typing pauses. An invalid range keeps the current results and explains the problem.
   useEffect(() => {

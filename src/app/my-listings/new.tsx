@@ -15,6 +15,7 @@ import { FormWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { listings } from '@/services/backend';
 import type { ManagedListing } from '@/services/contracts';
+import { markListingsChanged } from '@/services/listing-changes';
 import { emptyListing, LISTING_STEPS, stepErrors, validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
 import { priceLabel, propertyTypeLabel } from '@/services/listing-format';
 import { initialProgress, publishListing, type PublishApi, type PublishProgress, type PublishStep } from '@/services/listing-publish';
@@ -84,6 +85,7 @@ function NewListing() {
     progress.current = result.progress;
     setSaved(result.progress);
     if (result.status === 'published') {
+      markListingsChanged();
       setPhase({ kind: 'published', listing: result.listing });
       return;
     }
@@ -102,7 +104,7 @@ function NewListing() {
           body={saved.draftId ? `${phase.message} Nothing you entered was lost.` : phase.message}>
           <Button label="Try publishing again" onPress={() => void publish()} />
           {phase.stage === 'photos' ? <Button variant="secondary" label="Review photos" onPress={() => { setStep(3); setPhase({ kind: 'editing' }); }} /> : null}
-          {saved.draftId ? <Button variant="secondary" label="Finish later" onPress={() => router.replace('/my-listings')} /> : null}
+          {saved.draftId ? <Button variant="secondary" label="Finish later" onPress={() => router.dismissTo('/my-listings')} /> : null}
         </EmptyState>
       </Screen>
     );
@@ -216,7 +218,7 @@ function Published({ listing, cover }: { listing: ManagedListing; cover?: string
         body={`Students can find “${listing.title}” now. Their questions show up under Inquiries.`}>
         {cover ? <Image source={{ uri: cover }} style={styles.publishedPhoto} contentFit="cover" accessibilityIgnoresInvertColors /> : null}
         <Button label="View listing" onPress={() => router.replace(`/listing/${listing.id}`)} />
-        <Button variant="secondary" label="Back to my listings" onPress={() => router.replace('/my-listings')} />
+        <Button variant="secondary" label="Back to my listings" onPress={() => router.dismissTo('/my-listings')} />
       </EmptyState>
     </Screen>
   );

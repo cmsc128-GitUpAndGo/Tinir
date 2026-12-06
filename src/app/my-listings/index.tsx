@@ -18,6 +18,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { listings, reminders } from '@/services/backend';
 import type { ManagedListing } from '@/services/contracts';
 import { backendError } from '@/services/errors';
+import { markListingsChanged } from '@/services/listing-changes';
 import { manageSummary, statusCounts, type ListingStatus } from '@/services/owner-listings';
 
 /** Owner-only (FR5). The server returns only listings the caller owns, including drafts and archived ones. */
@@ -57,6 +58,8 @@ function OwnListings() {
     try {
       const updated = await listings.update(listing.id, { availability_status });
       setChanged((current) => ({ ...current, [listing.id]: updated }));
+      // Browse stays open behind this tab; it reloads when the owner returns to it.
+      markListingsChanged();
       show({ message: `${listing.title} is now ${available ? 'open' : 'marked full'}` });
     } catch (error) {
       setChanged((current) => ({ ...current, [listing.id]: listing }));

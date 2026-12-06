@@ -30,20 +30,21 @@ export type PublishResult =
 
 export const initialProgress: PublishProgress = { draftId: null, uploaded: {} };
 
+type Failed = Extract<PublishResult, { status: 'failed' }>;
+
 /**
- * FR9: saves the listing as a draft, uploads its photos one at a time, and publishes only once every
- * photo is stored. Failed photos are reported per photo; the draft and the stored photos are kept for the
- * retry. The server still decides ownership, verification, the photo cap and the publish rules (NFR5).
+ * Saves the listing as a draft and uploads its photos one at a time. Shared by Publish and Save as draft, so
+ * both create or update the same draft and neither repeats a photo that is already stored.
  */
-export async function publishListing(
+async function storeDraft(
   input: ListingInput,
   photos: PickedPhoto[],
   previous: PublishProgress,
   api: PublishApi,
-  onStep: (step: PublishStep) => void = () => {},
-): Promise<PublishResult> {
+  onStep: (step: PublishStep) => void,
+): Promise<{ draftId: string; progress: PublishProgress } | Failed> {
   const progress: PublishProgress = { draftId: previous.draftId, uploaded: { ...previous.uploaded } };
-  const fail = (stage: 'save' | 'photos' | 'publish', message: string, photoErrors: Record<string, string> = {}): PublishResult =>
+  const fail = (stage: 'save' | 'photos', message: string, photoErrors: Record<string, string> = {}): Failed =>
     ({ status: 'failed', stage, message, photoErrors, progress });
 
   onStep({ step: 'saving' });
@@ -86,12 +87,47 @@ export async function publishListing(
     const first = Object.values(photoErrors)[0];
     return fail('photos', `${missing} of ${photos.length} photos weren’t uploaded${failed ? `: ${first}` : '.'} Your listing is saved as a draft.`, photoErrors);
   }
+  return { draftId, progress };
+}
+
+/**
+ * FR9: saves the listing as a draft, uploads its photos one at a time, and publishes only once every
+ * photo is stored. Failed photos are reported per photo; the draft and the stored photos are kept for the
+ * retry. The server still decides ownership, verification, the photo cap and the publish rules (NFR5).
+ */
+export async function publishListing(
+  input: ListingInput,
+  photos: PickedPhoto[],
+  previous: PublishProgress,
+  api: PublishApi,
+  onStep: (step: PublishStep) => void = () => {},
+): Promise<PublishResult> {
+  const stored = await storeDraft(input, photos, previous, api, onStep);
+  if ('status' in stored) return stored;
+  const { draftId, progress } = stored;
 
   onStep({ step: 'publishing' });
   try {
     const listing = await api.publish(draftId);
     return { status: 'published', listing, progress };
   } catch (error) {
-    return fail('publish', `${backendError(error).error.message} Your listing is saved as a draft.`);
+    return { status: 'failed', stage: 'publish', message: `${backendError(error).error.message} Your listing is saved as a draft.`, photoErrors: {}, progress };
   }
+}
+
+export type DraftResult = { status: 'saved'; progress: PublishProgress } | Failed;
+
+/**
+ * FR9/FR10: keeps the listing as a draft without publishing it. Photos are optional. Saving again reuses the
+ * same draft (a retry never creates a second one), and nothing here can make the listing visible to students.
+ */
+export async function saveDraft(
+  input: ListingInput,
+  photos: PickedPhoto[],
+  previous: PublishProgress,
+  api: Pick<PublishApi, 'create' | 'update' | 'upload' | 'removePhoto'>,
+  onStep: (step: PublishStep) => void = () => {},
+): Promise<DraftResult> {
+  const stored = await storeDraft(input, photos, previous, { ...api, publish: async () => { throw new Error('Not used when saving a draft.'); } }, onStep);
+  return 'status' in stored ? stored : { status: 'saved', progress: stored.progress };
 }

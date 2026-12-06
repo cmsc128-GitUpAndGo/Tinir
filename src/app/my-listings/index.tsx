@@ -1,9 +1,10 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Button, Notice } from '@/components/form';
 import { ListingCard } from '@/components/listing-card';
+import { OwnerActions } from '@/components/owner-actions';
 import { PagedList } from '@/components/paged-list';
 import { RoleGate } from '@/components/role-gate';
 import { ThemedText } from '@/components/themed-text';
@@ -20,14 +21,9 @@ export default function MyListingsScreen() {
 }
 
 function OwnListings() {
-  const feed = usePagedFeed(listings.own);
-  // Coming back from the new-listing form shows what was just saved. The first focus is the initial load.
-  const focused = useRef(false);
+  // Coming back from the new-listing or edit screen reloads the list, like Saved and Inquiries do.
+  const feed = usePagedFeed(listings.own, { refreshOnFocus: true });
   const { refresh } = feed;
-  useFocusEffect(useCallback(() => {
-    if (focused.current) refresh();
-    focused.current = true;
-  }, [refresh]));
   return (
     <PagedList
       feed={feed}
@@ -36,8 +32,9 @@ function OwnListings() {
       renderItem={(item) => (
         <View style={styles.item}>
           <ThemedText type="smallBold" themeColor="textSecondary">{STATUS[item.status]}</ThemedText>
-          {/* Only published listings have a public details page; drafts and archived ones get management in #17. */}
+          {/* Only published listings have a public details page; drafts and archived ones are managed below (FR10). */}
           <ListingCard listing={item} link={item.status === 'published'} />
+          <OwnerActions listing={item} onChanged={refresh} />
         </View>
       )}
       empty={{ title: 'No listings yet', body: 'Listings you create appear here, including drafts.' }}

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="tinir" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="64" y2="64">
+      <stop offset="0" stop-color="#4A94FF"/>
+      <stop offset="1" stop-color="#1452B8"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#tinir)"/>
+  <path d="M11 31.5 L32 13.5 L53 31.5" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 23.5 L46 35.5 V47 a3.5 3.5 0 0 1 -3.5 3.5 H21.5 a3.5 3.5 0 0 1 -3.5 -3.5 V35.5 Z" fill="#FFFFFF"/>
+  <path d="M27.5 51 V44 a4.5 4.5 0 0 1 9 0 V51 Z" fill="url(#tinir)"/>
+</svg>

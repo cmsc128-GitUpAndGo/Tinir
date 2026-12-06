@@ -66,6 +66,16 @@ export function activeFilterCount(form: SearchForm): number {
   return (form.type ? 1 : 0) + (form.minPrice.trim() || form.maxPrice.trim() ? 1 : 0) + form.amenities.length;
 }
 
+/** The active price range as chip text, e.g. "₱1,500–₱3,000", "From ₱1,500" or "Up to ₱3,000"; null when unset. */
+export function priceRangeLabel(form: Pick<SearchForm, 'minPrice' | 'maxPrice'>): string | null {
+  const min = form.minPrice.trim();
+  const max = form.maxPrice.trim();
+  if (min && max) return `₱${min}–₱${max}`;
+  if (min) return `From ₱${min}`;
+  if (max) return `Up to ₱${max}`;
+  return null;
+}
+
 /** Whether a price range is in use; listings with a hidden price are then left out by the server. */
 export function hasPriceRange(filters: ListingFilters): boolean {
   return filters.min_price !== undefined || filters.max_price !== undefined;

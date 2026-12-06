@@ -2,6 +2,11 @@ import type { Listing, Page } from './contracts';
 
 export const FEED_PAGE_SIZE = 20;
 
+/** "1 listing", "3 listings": `noun` is `[singular, plural]` (NFR11). */
+export function countLabel(count: number, noun: readonly [string, string]): string {
+  return `${count.toLocaleString('en-PH')} ${count === 1 ? noun[0] : noun[1]}`;
+}
+
 /** Any paged record list keyed by id: public listings, saved listings, inquiries, owner listings. */
 export interface FeedState<T extends { id: string } = Listing> {
   items: T[];

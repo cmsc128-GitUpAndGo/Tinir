@@ -79,7 +79,11 @@ const tooLong = (value: string, max: number) => value.length > max ? `Use ${max.
  * FR9: checks the form and builds the create_listing request. The server repeats every rule; this gives
  * field-level feedback before anything is saved (NFR12).
  */
-export function validateListing(form: ListingForm): { ok: true; input: ListingInput } | { ok: false; errors: ListingErrors } {
+export function validateListing(
+  form: ListingForm,
+  /** When editing, photos already stored on the listing count toward the 1–10 rule alongside the newly picked ones. */
+  { existingPhotos = 0 }: { existingPhotos?: number } = {},
+): { ok: true; input: ListingInput } | { ok: false; errors: ListingErrors } {
   const errors: ListingErrors = {};
   const title = form.title.trim();
   const address = form.address.trim();
@@ -113,8 +117,9 @@ export function validateListing(form: ListingForm): { ok: true; input: ListingIn
   const slots = slotsText ? Number(slotsText) : null;
   if (slotsText && (!/^\d+$/.test(slotsText) || slots! > LIMITS.slots)) errors.slots = `Enter a whole number from 0 to ${LIMITS.slots}.`;
 
-  if (form.photos.length < PHOTO_MIN) errors.photos = 'Add at least one photo.';
-  else if (form.photos.length > PHOTO_MAX) errors.photos = `Use up to ${PHOTO_MAX} photos.`;
+  const photoCount = existingPhotos + form.photos.length;
+  if (photoCount < PHOTO_MIN) errors.photos = 'Add at least one photo.';
+  else if (photoCount > PHOTO_MAX) errors.photos = `Use up to ${PHOTO_MAX} photos.`;
   else if (form.photos.some((photo) => photoProblem(photo))) errors.photos = 'Remove the photos marked as unsupported.';
 
   for (const key of Object.keys(errors) as ListingField[]) if (errors[key] === undefined) delete errors[key];

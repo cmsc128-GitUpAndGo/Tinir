@@ -1,0 +1,319 @@
+import { Image } from 'expo-image';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+
+import { Button, IconButton, Notice } from '@/components/form';
+import { BasicsFields, LocationFields, PriceFields } from '@/components/listing-fields';
+import { pickPhotos } from '@/components/photo-picker';
+import { RoleGate } from '@/components/role-gate';
+import { ActionBar, AppHeader, goBack, Screen } from '@/components/screen';
+import { ThemedText } from '@/components/themed-text';
+import { Icon } from '@/components/ui/icon';
+import { EmptyState, Tag } from '@/components/ui/parts';
+import { Sheet } from '@/components/ui/sheet';
+import { useToast } from '@/components/ui/toast';
+import { FormWidth, Radius, Spacing } from '@/constants/theme';
+import { useAmenities } from '@/hooks/use-amenities';
+import { useChromeInsets } from '@/hooks/use-chrome-insets';
+import { usePhotoUrl } from '@/hooks/use-photo-url';
+import { useTheme } from '@/hooks/use-theme';
+import { listings } from '@/services/backend';
+import type { ManagedListing, Photo } from '@/services/contracts';
+import { backendError } from '@/services/errors';
+import { PHOTO_MAX, photoProblem, toListingForm, validateListingDetails, type ListingErrors, type ListingForm } from '@/services/listing-form';
+import { media } from '@/services/media';
+import { findOwnListing } from '@/services/owner-listings';
+
+/** FR10: an owner edits, publishes or archives one of their own listings. */
+export default function EditListingScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <RoleGate area="my-listings">{(profile) => <EditListing key={`${profile.id}:${id}`} id={id} />}</RoleGate>;
+}
+
+type Load = { status: 'loading' } | { status: 'missing' } | { status: 'error'; message: string } | { status: 'ready'; listing: ManagedListing };
+
+function EditListing({ id }: { id: string | undefined }) {
+  const [load, setLoad] = useState<Load>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const amenities = useAmenities();
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    findOwnListing(id, listings.own).then(
+      (listing) => { if (active) setLoad(listing ? { status: 'ready', listing } : { status: 'missing' }); },
+      (error) => { if (active) setLoad({ status: 'error', message: backendError(error).error.message }); },
+    );
+    return () => { active = false; };
+  }, [id, attempt]);
+
+  const header = <AppHeader title="Edit listing" back={() => goBack('/my-listings')} backLabel="Back to my listings" />;
+  if (!id || load.status === 'missing') {
+    return (
+      <Screen pageTitle="Edit listing" width={FormWidth} header={header}>
+        <EmptyState icon="listings" title="Listing not found" body="It may have been removed, or it belongs to another account.">
+          <Button label="Back to my listings" onPress={() => router.replace('/my-listings')} />
+        </EmptyState>
+      </Screen>
+    );
+  }
+  if (load.status === 'error') {
+    return (
+      <Screen pageTitle="Edit listing" width={FormWidth} header={header}>
+        <EmptyState icon="error" title="Couldn’t load this listing" body={load.message}>
+          <Button variant="secondary" label="Try again" onPress={() => { setLoad({ status: 'loading' }); setAttempt((n) => n + 1); }} />
+        </EmptyState>
+      </Screen>
+    );
+  }
+  if (load.status === 'loading' || amenities.status === 'loading') {
+    return (
+      <Screen pageTitle="Edit listing" width={FormWidth} header={header}>
+        <View style={styles.loading}><ActivityIndicator accessibilityLabel="Loading listing" /></View>
+      </Screen>
+    );
+  }
+  const ids = Object.fromEntries(amenities.rows.map((row) => [row.name, row.id]));
+  return <Editor listing={load.listing} amenityIds={ids} onChange={(listing) => setLoad({ status: 'ready', listing })} />;
+}
+
+function Editor({ listing, amenityIds, onChange }: {
+  listing: ManagedListing; amenityIds: Record<string, string>; onChange: (listing: ManagedListing) => void;
+}) {
+  const chrome = useChromeInsets({ tabs: true });
+  const { toast, show } = useToast(chrome.bottom + 72);
+  const [form, setForm] = useState<ListingForm>(() => toListingForm(listing, amenityIds));
+  const [errors, setErrors] = useState<ListingErrors>({});
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState<'save' | 'publish' | 'archive' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState(false);
+  const archived = listing.status === 'archived';
+  const draft = listing.status === 'draft';
+
+  const set = <K extends keyof ListingForm>(key: K, value: ListingForm[K]) => {
+    setDirty(true);
+    setForm((current) => ({ ...current, [key]: value, ...(key === 'coordinates' ? { coordinatesConfirmed: false } : {}) }));
+    setErrors((current) => ({ ...current, [key]: undefined, ...(key === 'coordinates' ? { coordinatesConfirmed: undefined } : {}) }));
+  };
+
+  /** Saves the form; resolves false when a field needs fixing or the save failed. */
+  const save = async (): Promise<boolean> => {
+    setError(null);
+    const checked = validateListingDetails(form);
+    if (!checked.ok) { setErrors(checked.errors); setError('Check the highlighted fields.'); return false; }
+    try {
+      onChange(await listings.update(listing.id, checked.input));
+      setDirty(false);
+      return true;
+    } catch (failure) {
+      setError(backendError(failure).error.message);
+      return false;
+    }
+  };
+
+  const run = async (kind: 'save' | 'publish') => {
+    setBusy(kind);
+    try {
+      if (!(await save())) return;
+      if (kind === 'save') { show({ message: 'Changes saved' }); return; }
+      const published = await listings.publish(listing.id);
+      onChange(published);
+      show({ message: 'Your listing is live' });
+    } catch (failure) {
+      setError(backendError(failure).error.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const archive = async () => {
+    setBusy('archive');
+    try {
+      await listings.archive(listing.id);
+      setArchiving(false);
+      router.replace('/my-listings');
+    } catch (failure) {
+      setError(backendError(failure).error.message);
+      setArchiving(false);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const fieldProps = { form, errors, set, busy: Boolean(busy) || archived };
+  return (
+    <View style={styles.flex}>
+      <Screen
+        pageTitle={`Edit ${listing.title}`}
+        width={FormWidth}
+        header={<AppHeader title="Edit listing" back={() => goBack('/my-listings')} backLabel="Back to my listings"
+          right={listing.status === 'published' ? (
+            <IconButton icon="view" tone="plain" label="View the public listing" onPress={() => router.push(`/listing/${listing.id}`)} />
+          ) : undefined} />}
+        footer={archived ? undefined : (
+          <ActionBar>
+            {draft ? (
+              <>
+                <View style={styles.flex}><Button variant="secondary" label="Save draft" busy={busy === 'save'} disabled={Boolean(busy)} onPress={() => void run('save')} /></View>
+                <View style={styles.flex}><Button label="Publish" busy={busy === 'publish'} disabled={Boolean(busy)} onPress={() => void run('publish')} /></View>
+              </>
+            ) : (
+              <View style={styles.flex}><Button label={dirty ? 'Save changes' : 'Saved'} busy={busy === 'save'} disabled={Boolean(busy) || !dirty} onPress={() => void run('save')} /></View>
+            )}
+          </ActionBar>
+        )}>
+        <View style={styles.summary}>
+          <Tag label={listing.status === 'published' ? 'Published' : draft ? 'Draft' : 'Archived'} tone={listing.status === 'published' ? 'success' : 'neutral'} />
+          <ThemedText type="title" accessibilityRole="header">{listing.title}</ThemedText>
+        </View>
+        {archived ? <Notice tone="info">This listing is archived. Students can’t see it, and it can’t be edited or published again.</Notice> : null}
+        {error ? <Notice tone="error">{error}</Notice> : null}
+
+        <Section title="Price and availability"><PriceFields {...fieldProps} /></Section>
+        <Section title="About the place"><BasicsFields {...fieldProps} /></Section>
+        <Section title="Location"><LocationFields {...fieldProps} /></Section>
+        <Section title="Photos">
+          <StoredPhotos listing={listing} disabled={archived || Boolean(busy)} onChange={onChange} notify={(message) => show({ message })} />
+        </Section>
+
+        {!archived ? (
+          <Section title="Take it down">
+            <ThemedText type="small" themeColor="textSecondary">
+              Archiving removes the listing for good. To pause inquiries for a while, set it to Full instead.
+            </ThemedText>
+            <Button variant="danger" icon="archive" label="Archive listing" disabled={Boolean(busy)} onPress={() => setArchiving(true)} />
+          </Section>
+        ) : null}
+      </Screen>
+      {toast}
+
+      <Sheet visible={archiving} title={`Archive “${listing.title}”?`} onClose={() => setArchiving(false)} busy={busy === 'archive'}
+        footer={(
+          <>
+            <View style={styles.flex}><Button variant="secondary" label="Cancel" disabled={busy === 'archive'} onPress={() => setArchiving(false)} /></View>
+            <View style={styles.flex}><Button variant="dangerSolid" label="Archive listing" busy={busy === 'archive'} onPress={() => void archive()} /></View>
+          </>
+        )}>
+        <ThemedText>
+          Students won’t see it in Browse or Saved anymore. Its inquiries stay in your list. Archived listings can’t be
+          edited or published again.
+        </ThemedText>
+      </Sheet>
+    </View>
+  );
+}
+
+/** Photos already stored on the listing: remove one, or add more up to the limit (FR10). */
+function StoredPhotos({ listing, disabled, onChange, notify }: {
+  listing: ManagedListing; disabled: boolean; onChange: (listing: ManagedListing) => void; notify: (message: string) => void;
+}) {
+  const [uploading, setUploading] = useState<{ index: number; total: number } | null>(null);
+  const photos = [...listing.photos].sort((a, b) => a.sort_order - b.sort_order);
+  const room = PHOTO_MAX - photos.length;
+  // A published listing keeps at least one photo (FR9).
+  const lastOne = listing.status === 'published' && photos.length <= 1;
+
+  const remove = async (photo: Photo) => {
+    try {
+      await media.remove(listing.id, photo.id);
+      onChange({ ...listing, photos: listing.photos.filter((p) => p.id !== photo.id) });
+      notify('Photo removed');
+    } catch (error) {
+      notify(`Couldn’t remove the photo. ${backendError(error).error.message}`);
+    }
+  };
+
+  const add = async () => {
+    const picked = await pickPhotos(room);
+    const usable = picked.filter((photo) => !photoProblem(photo));
+    if (usable.length < picked.length) notify('Some photos were skipped. Use JPEG, PNG, or WebP under 5 MB.');
+    const added: Photo[] = [];
+    for (const [index, photo] of usable.entries()) {
+      setUploading({ index: index + 1, total: usable.length });
+      try {
+        const { id } = await media.upload(listing.id, photo.file ?? { uri: photo.uri, name: photo.name, type: photo.type });
+        added.push({ id, sort_order: photos.length + added.length });
+      } catch (error) {
+        notify(`A photo didn’t upload. ${backendError(error).error.message}`);
+        break;
+      }
+    }
+    setUploading(null);
+    if (added.length) {
+      onChange({ ...listing, photos: [...listing.photos, ...added] });
+      notify(added.length === 1 ? 'Photo added' : `${added.length} photos added`);
+    }
+  };
+
+  return (
+    <View style={styles.group}>
+      <View style={styles.grid}>
+        {photos.map((photo, index) => (
+          <StoredPhoto key={photo.id} photo={photo} index={index} disabled={disabled || lastOne || uploading !== null} onRemove={() => void remove(photo)} />
+        ))}
+        {room > 0 && !disabled ? <AddTile onPress={() => void add()} busy={uploading} /> : null}
+      </View>
+      {lastOne ? <ThemedText type="caption" themeColor="textSecondary">A published listing needs at least one photo. Add another before removing this one.</ThemedText> : null}
+    </View>
+  );
+}
+
+function StoredPhoto({ photo, index, disabled, onRemove }: { photo: Photo; index: number; disabled: boolean; onRemove: () => void }) {
+  const theme = useTheme();
+  const { url } = usePhotoUrl(photo.id);
+  return (
+    <View style={styles.cell}>
+      <View style={[styles.tile, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
+        {url ? <Image source={{ uri: url, cacheKey: `listing-photo-${photo.id}` }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150}
+          accessibilityLabel={`Photo ${index + 1}${index === 0 ? ', cover' : ''}`} /> : null}
+        {index === 0 ? <View style={styles.cover}><ThemedText type="caption" style={styles.coverText}>Cover</ThemedText></View> : null}
+        {!disabled ? (
+          <View style={styles.remove}>
+            <IconButton icon="close" label={`Remove photo ${index + 1}`} tone="overlay" size={28} onPress={onRemove} />
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function AddTile({ onPress, busy }: { onPress: () => void; busy: { index: number; total: number } | null }) {
+  const theme = useTheme();
+  return (
+    <View style={styles.cell}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Add photos" disabled={busy !== null} onPress={onPress}
+        style={({ pressed }) => [styles.tile, styles.add, { borderColor: theme.border }, pressed && styles.pressed]}>
+        {busy ? <ActivityIndicator accessibilityLabel={`Uploading photo ${busy.index} of ${busy.total}`} /> : <Icon name="photo" size={24} color="primary" />}
+        <ThemedText type="caption" themeColor="primary" style={styles.bold}>{busy ? `${busy.index} of ${busy.total}` : 'Add photos'}</ThemedText>
+      </Pressable>
+    </View>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <ThemedText type="section" accessibilityRole="header">{title}</ThemedText>
+      {children}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  loading: { paddingVertical: Spacing.six, alignItems: 'center' },
+  summary: { gap: Spacing.two },
+  section: { gap: Spacing.three },
+  group: { gap: Spacing.two },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  cell: { width: '31%', flexGrow: 1, maxWidth: 160 },
+  tile: { aspectRatio: 1, borderRadius: Radius.md, borderWidth: 1, overflow: 'hidden' },
+  add: { borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: Spacing.one },
+  cover: { position: 'absolute', left: 6, bottom: 6, backgroundColor: 'rgba(14,17,22,0.7)', borderRadius: 4, paddingHorizontal: 6 },
+  coverText: { color: '#FFFFFF', fontWeight: 700 },
+  remove: { position: 'absolute', top: 4, right: 4 },
+  pressed: { opacity: 0.6 },
+  bold: { fontWeight: 700 },
+});

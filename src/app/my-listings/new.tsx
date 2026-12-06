@@ -80,7 +80,10 @@ function NewListing() {
     progress.current = result.progress;
     setSaved(result.progress);
     if (result.status === 'published') {
-      router.replace(`/listing/${result.listing.id}`);
+      // Leave this screen instead of jumping to another tab. Otherwise the form stays open here, still
+      // remembering the listing it just published, and "Publish" fails with "Only a draft can be published."
+      // My listings reloads when it regains focus, so the new listing is already in the list.
+      router.dismissTo('/my-listings');
       return;
     }
     setPhotoErrors(result.photoErrors);

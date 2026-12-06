@@ -1,5 +1,6 @@
 import type { ListingInput, ManagedListing, Page, PageRequest } from './contracts';
-import type { ListingForm } from './listing-form';
+import { backendError } from './errors';
+import { PHOTO_MAX, type ListingForm, type PickedPhoto } from './listing-form';
 
 /** The server accepts at most 50 items per page. */
 const PAGE_SIZE = 50;
@@ -110,4 +111,130 @@ export function changedFields(before: ListingInput, after: ListingInput): Partia
     }
   }
   return changes as Partial<ListingInput>;
+}
+
+/** The calls an edit needs; the screen passes the real backend, tests pass fakes. */
+export interface EditApi {
+  update: (id: string, changes: Partial<ListingInput>) => Promise<ManagedListing>;
+  upload: (listingId: string, photo: PickedPhoto) => Promise<{ id: string }>;
+  removePhoto: (listingId: string, photoId: string) => Promise<unknown>;
+}
+
+/** What survives a failed attempt, so a retry does not upload or remove the same photo twice. */
+export interface EditProgress {
+  /** Newly picked photo key → stored photo ID. */
+  uploaded: Record<string, string>;
+  /** IDs of existing photos already taken off the listing. */
+  removed: string[];
+}
+
+export const initialEditProgress: EditProgress = { uploaded: {}, removed: [] };
+
+export type EditStep = { step: 'saving' } | { step: 'removing' } | { step: 'uploading'; index: number; total: number };
+
+export type EditResult =
+  | { status: 'saved'; listing: ManagedListing | null; progress: EditProgress }
+  | { status: 'failed'; stage: 'details' | 'photos'; message: string; photoErrors: Record<string, string>; progress: EditProgress };
+
+/**
+ * A published listing must always keep at least one photo, so replacing every photo at once is only
+ * possible when there is room to add the new ones first. Returns why the plan can't work, or null.
+ */
+export function photoPlanProblem(plan: { existing: number; removing: number; adding: number }): string | null {
+  const kept = plan.existing - plan.removing;
+  if (kept + plan.adding < 1) return 'Add at least one photo.';
+  if (kept + plan.adding > PHOTO_MAX) return `Use up to ${PHOTO_MAX} photos.`;
+  if (kept === 0 && plan.removing > 0 && plan.adding >= PHOTO_MAX) {
+    return `Keep at least one current photo, or add up to ${PHOTO_MAX - 1} new ones, so the listing always has a photo.`;
+  }
+  return null;
+}
+
+/**
+ * FR10: saves an owner's edits. Details first (only the fields that changed), then photos. A published listing may never drop to zero
+ * photos, so when every current photo is being replaced the last one is removed only after the new photos
+ * are stored.
+ * A failure stops the sequence and reports where, and what was already done is kept for the retry.
+ * The server still decides ownership, verification, the archived-listing rule and the photo cap (NFR5).
+ */
+export async function saveListingEdit(
+  listing: ManagedListing,
+  before: ListingInput,
+  after: ListingInput,
+  photos: { remove: string[]; add: PickedPhoto[] },
+  previous: EditProgress,
+  api: EditApi,
+  onStep: (step: EditStep) => void = () => {},
+): Promise<EditResult> {
+  const progress: EditProgress = { uploaded: { ...previous.uploaded }, removed: [...previous.removed] };
+  const fail = (stage: 'details' | 'photos', message: string, photoErrors: Record<string, string> = {}): EditResult =>
+    ({ status: 'failed', stage, message, photoErrors, progress });
+  let latest: ManagedListing | null = null;
+
+  const changes = changedFields(before, after);
+  if (Object.keys(changes).length) {
+    onStep({ step: 'saving' });
+    try {
+      latest = await api.update(listing.id, changes);
+    } catch (error) {
+      return fail('details', backendError(error).error.message);
+    }
+  }
+
+  // A new photo the owner removed from the form again after an earlier attempt stored it comes off the listing.
+  const keep = new Set(photos.add.map((photo) => photo.key));
+  for (const [key, photoId] of Object.entries(progress.uploaded)) {
+    if (keep.has(key)) continue;
+    try {
+      await api.removePhoto(listing.id, photoId);
+      delete progress.uploaded[key];
+    } catch (error) {
+      return fail('photos', `A photo couldn’t be taken off the listing. ${backendError(error).error.message}`);
+    }
+  }
+
+  const toRemove = photos.remove.filter((id) => !progress.removed.includes(id));
+  const replacingAll = photos.remove.length >= listing.photos.length && photos.add.length > 0;
+  const heldBack = replacingAll ? toRemove.pop() : undefined;
+
+  const removeOne = async (id: string): Promise<EditResult | null> => {
+    try {
+      await api.removePhoto(listing.id, id);
+      progress.removed.push(id);
+      return null;
+    } catch (error) {
+      return fail('photos', `A photo couldn’t be removed. ${backendError(error).error.message}`);
+    }
+  };
+
+  if (toRemove.length) onStep({ step: 'removing' });
+  for (const id of toRemove) {
+    const failed = await removeOne(id);
+    if (failed) return failed;
+  }
+
+  const pending = photos.add.filter((photo) => !progress.uploaded[photo.key]);
+  const photoErrors: Record<string, string> = {};
+  for (const [index, photo] of pending.entries()) {
+    onStep({ step: 'uploading', index: index + 1, total: pending.length });
+    try {
+      progress.uploaded[photo.key] = (await api.upload(listing.id, photo)).id;
+    } catch (error) {
+      photoErrors[photo.key] = backendError(error).error.message;
+      // A rate limit or lost session fails every later upload the same way; stop instead of repeating it.
+      if (['RATE_LIMITED', 'UNAUTHENTICATED', 'FORBIDDEN', 'EMAIL_UNVERIFIED', 'NOT_FOUND'].includes(backendError(error).error.code)) break;
+    }
+  }
+  const missing = pending.filter((photo) => !progress.uploaded[photo.key]).length;
+  if (missing) {
+    const first = Object.values(photoErrors)[0];
+    return fail('photos', `${missing} of ${pending.length} new photos weren’t uploaded${first ? `: ${first}` : '.'} Your other changes are saved.`, photoErrors);
+  }
+
+  if (heldBack && !progress.removed.includes(heldBack)) {
+    const failed = await removeOne(heldBack);
+    if (failed) return failed;
+  }
+
+  return { status: 'saved', listing: latest, progress };
 }

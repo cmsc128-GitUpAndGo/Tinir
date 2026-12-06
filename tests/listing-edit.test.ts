@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ManagedListing, Page } from '../src/services/contracts';
-import { amenityIdsFor, canArchive, canEdit, changedFields, findOwnListing, formFromListing, inputFromListing, pesosText } from '../src/services/listing-edit';
-import { validateListing } from '../src/services/listing-form';
+import { BackendError } from '../src/services/errors';
+import { amenityIdsFor, canArchive, canEdit, changedFields, findOwnListing, formFromListing, initialEditProgress, inputFromListing, pesosText, photoPlanProblem, saveListingEdit, type EditApi } from '../src/services/listing-edit';
+import { validateListing, type PickedPhoto } from '../src/services/listing-form';
+import type { ListingInput } from '../src/services/contracts';
 
 const reference = [{ id: 'a1', name: 'WiFi' }, { id: 'a2', name: 'Laundry' }, { id: 'a3', name: 'Kitchen' }];
 
@@ -109,5 +111,94 @@ describe('finding one of the owner’s own listings', () => {
   it('returns null for an ID the owner does not have, such as another owner’s listing', async () => {
     expect(await findOwnListing('someone-elses', pages(many(0, 75)))).toBeNull();
     expect(await findOwnListing('l1', pages([]))).toBeNull();
+  });
+});
+
+describe('saving an edit (FR10)', () => {
+  const photo = (key: string): PickedPhoto => ({ key, uri: `file:///${key}.jpg`, name: `${key}.jpg`, type: 'image/jpeg', size: 10 });
+  const current = listing();
+  const before = inputFromListing(current, reference);
+  const api = (overrides: Partial<EditApi> = {}) => {
+    const log: string[] = [];
+    const calls = {
+      update: vi.fn(async (_id: string, changes: object) => { log.push(`update ${Object.keys(changes).join(',')}`); return current; }),
+      upload: vi.fn(async (_id: string, p: PickedPhoto) => { log.push(`upload ${p.key}`); return { id: `stored-${p.key}` }; }),
+      removePhoto: vi.fn(async (_id: string, id: string) => { log.push(`remove ${id}`); return { removed: true }; }),
+      ...overrides,
+    } satisfies EditApi;
+    return { calls, log };
+  };
+  const save = (after: ListingInput, photos: { remove: string[]; add: PickedPhoto[] }, calls: EditApi, previous = initialEditProgress) =>
+    saveListingEdit(current, before, after, photos, previous, calls);
+
+  it('sends nothing when nothing changed', async () => {
+    const { calls, log } = api();
+    const result = await save(before, { remove: [], add: [] }, calls);
+    expect(result).toMatchObject({ status: 'saved', listing: null });
+    expect(log).toEqual([]);
+  });
+
+  it('sends only the changed fields', async () => {
+    const { calls, log } = api();
+    await save({ ...before, price_visible: false, availability_status: 'full' }, { remove: [], add: [] }, calls);
+    expect(log).toEqual(['update price_visible,availability_status']);
+  });
+
+  it('removes photos first when others stay, then uploads, in order', async () => {
+    const { calls, log } = api();
+    await save(before, { remove: ['p2'], add: [photo('a'), photo('b')] }, calls);
+    expect(log).toEqual(['remove p2', 'upload a', 'upload b']);
+  });
+
+  it('uploads before removing the last current photo so a published listing is never empty', async () => {
+    const { calls, log } = api();
+    await save(before, { remove: ['p1', 'p2'], add: [photo('a')] }, calls);
+    expect(log).toEqual(['remove p1', 'upload a', 'remove p2']);
+  });
+
+  it('stops at a failed details save and touches no photos', async () => {
+    const { calls, log } = api({ update: vi.fn(async () => { throw new BackendError('INVALID_INPUT', 'Archived listings cannot be edited.'); }) });
+    const result = await save({ ...before, title: 'New' }, { remove: ['p1'], add: [photo('a')] }, calls);
+    expect(result).toMatchObject({ status: 'failed', stage: 'details', message: 'Archived listings cannot be edited.' });
+    expect(log).toEqual([]);
+  });
+
+  it('reports a failed photo, keeps the stored ones, and skips them on retry', async () => {
+    let fail = true;
+    const { calls, log } = api({
+      upload: vi.fn(async (_id: string, p: PickedPhoto) => {
+        if (p.key === 'b' && fail) throw new BackendError('INVALID_INPUT', 'Use a valid JPEG, PNG, or WebP image of 5 MB or less.');
+        log.push(`upload ${p.key}`);
+        return { id: `stored-${p.key}` };
+      }),
+    });
+    const first = await save(before, { remove: ['p2'], add: [photo('a'), photo('b')] }, calls);
+    expect(first).toMatchObject({ status: 'failed', stage: 'photos', photoErrors: { b: expect.any(String) }, progress: { uploaded: { a: 'stored-a' }, removed: ['p2'] } });
+    fail = false;
+    log.length = 0;
+    if (first.status !== 'failed') throw new Error('expected a failure');
+    const retry = await save(before, { remove: ['p2'], add: [photo('a'), photo('b')] }, calls, first.progress);
+    expect(retry.status).toBe('saved');
+    expect(log).toEqual(['upload b']);
+  });
+
+  it('takes a previously stored photo off again when the owner dropped it from the form', async () => {
+    const { calls, log } = api();
+    const result = await save(before, { remove: [], add: [] }, calls, { uploaded: { a: 'stored-a' }, removed: [] });
+    expect(result.status).toBe('saved');
+    expect(log).toEqual(['remove stored-a']);
+  });
+});
+
+describe('photo plans', () => {
+  it('needs at least one photo and at most ten', () => {
+    expect(photoPlanProblem({ existing: 1, removing: 1, adding: 0 })).toBe('Add at least one photo.');
+    expect(photoPlanProblem({ existing: 8, removing: 0, adding: 3 })).toBe('Use up to 10 photos.');
+    expect(photoPlanProblem({ existing: 3, removing: 1, adding: 1 })).toBeNull();
+  });
+
+  it('cannot replace all ten photos at once, since a published listing keeps at least one', () => {
+    expect(photoPlanProblem({ existing: 10, removing: 10, adding: 10 })).toContain('at least one current photo');
+    expect(photoPlanProblem({ existing: 10, removing: 10, adding: 9 })).toBeNull();
   });
 });

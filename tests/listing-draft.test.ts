@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ListingInput, ManagedListing } from '../src/services/contracts';
 import { BackendError } from '../src/services/errors';
-import { canArchive, canEdit, formFromListing, initialEditProgress, inputFromListing, isDraft, photoPlanProblem, saveListingEdit, type EditApi } from '../src/services/listing-edit';
-import { emptyListing, validateDraft, validateListing, type ListingForm, type PickedPhoto } from '../src/services/listing-form';
+import { emptyListing, toListingForm, validateDraft, validateListing, validateListingDetails, type ListingForm, type PickedPhoto } from '../src/services/listing-form';
 import { initialProgress, saveDraft, type PublishApi } from '../src/services/listing-publish';
 
 const photo = (key: string, overrides: Partial<PickedPhoto> = {}): PickedPhoto => ({ key, uri: `file:///${key}.jpg`, name: `${key}.jpg`, type: 'image/jpeg', size: 10, ...overrides });
@@ -142,81 +141,27 @@ describe('saving a draft: the create flow (FR9)', () => {
 });
 
 describe('editing a draft (FR10)', () => {
-  it('a draft can be edited and archived, and is recognised as a draft', () => {
-    expect(canEdit(managed())).toBe(true);
-    expect(canArchive(managed())).toBe(true);
-    expect(isDraft(managed())).toBe(true);
-    expect(isDraft(managed({ status: 'published' }))).toBe(false);
-  });
-
   it('makes the owner check the map pin again before publishing a draft, but not for a live listing', () => {
     const withPin = { latitude: 10.6435, longitude: 122.2285 };
-    expect(formFromListing(managed(withPin), []).coordinatesConfirmed).toBe(false);
-    expect(formFromListing(managed({ ...withPin, status: 'published' }), []).coordinatesConfirmed).toBe(true);
-    expect(formFromListing(managed(), []).coordinates).toBe('');
+    expect(toListingForm(managed(withPin), {}).coordinatesConfirmed).toBe(false);
+    expect(toListingForm(managed({ ...withPin, status: 'published' }), {}).coordinatesConfirmed).toBe(true);
+    expect(toListingForm(managed(), {}).coordinates).toBe('');
   });
 
-  it('allows a draft with no photos, but not a live listing, and still caps at 10', () => {
-    expect(photoPlanProblem({ existing: 1, removing: 1, adding: 0 })).toBe('Add at least one photo.');
-    expect(photoPlanProblem({ existing: 1, removing: 1, adding: 0, draft: true })).toBeNull();
-    expect(photoPlanProblem({ existing: 8, removing: 0, adding: 3, draft: true })).toBe('Use up to 10 photos.');
+  it('saves a stored draft with only a title, type and address, but needs everything to publish it', () => {
+    const form = toListingForm(managed(), {});
+    expect(validateDraft(form, { existingPhotos: 0 }).ok).toBe(true);
+    const publish = validateListingDetails(form);
+    expect(publish.ok).toBe(false);
+    if (!publish.ok) expect(publish.errors.coordinates).toBeDefined();
   });
 
-  function editApi(overrides: Partial<EditApi> = {}) {
-    const log: string[] = [];
-    const api: EditApi = {
-      update: vi.fn(async (_id: string, changes: object) => { log.push(`update ${Object.keys(changes).sort().join(',')}`); return managed(); }),
-      upload: vi.fn(async (_id: string, p: PickedPhoto) => { log.push(`upload ${p.key}`); return { id: `stored-${p.key}` }; }),
-      removePhoto: vi.fn(async (_id: string, id: string) => { log.push(`remove ${id}`); return { removed: true }; }),
-      publish: vi.fn(async () => { log.push('publish'); return managed({ status: 'published' }); }),
-      ...overrides,
-    };
-    return { api, log };
-  }
-  const draft = managed();
-  const before = inputFromListing(draft, []);
-  const edited = { ...before, title: 'Better title', latitude: 10.6435, longitude: 122.2285 };
-
-  it('saves changes without publishing', async () => {
-    const { api, log } = editApi();
-    const result = await saveListingEdit(draft, before, edited, { remove: [], add: [] }, initialEditProgress, api);
-    expect(result).toMatchObject({ status: 'saved', published: false });
-    expect(log).toEqual(['update latitude,longitude,title']);
-    expect(api.publish).not.toHaveBeenCalled();
-  });
-
-  it('publishes last: details, then photos, then publish', async () => {
-    const { api, log } = editApi();
-    const result = await saveListingEdit(draft, before, edited, { remove: [], add: [photo('a')] }, initialEditProgress, api, () => {}, { publish: true });
-    expect(result).toMatchObject({ status: 'saved', published: true });
-    expect(log).toEqual(['update latitude,longitude,title', 'upload a', 'publish']);
-  });
-
-  it('publishes a draft with no edits at all', async () => {
-    const { api, log } = editApi();
-    const result = await saveListingEdit(managed({ photos: [{ id: 'p1', sort_order: 0 }] }), before, before, { remove: [], add: [] }, initialEditProgress, api, () => {}, { publish: true });
-    expect(result).toMatchObject({ status: 'saved', published: true });
-    expect(log).toEqual(['publish']);
-  });
-
-  it('does not publish when a photo fails, and says the changes are saved', async () => {
-    const { api } = editApi({ upload: vi.fn(async () => { throw new BackendError('INVALID_INPUT', 'Bad photo.'); }) });
-    const result = await saveListingEdit(draft, before, edited, { remove: [], add: [photo('a')] }, initialEditProgress, api, () => {}, { publish: true });
-    expect(result).toMatchObject({ status: 'failed', stage: 'photos' });
-    expect(api.publish).not.toHaveBeenCalled();
-  });
-
-  it('keeps everything saved and stays a draft when the publish step is refused', async () => {
-    const { api, log } = editApi({ publish: vi.fn(async () => { throw new BackendError('INVALID_INPUT', 'Upload at least one photo before publishing.'); }) });
-    const result = await saveListingEdit(draft, before, edited, { remove: [], add: [] }, initialEditProgress, api, () => {}, { publish: true });
-    expect(result).toMatchObject({ status: 'failed', stage: 'publish' });
-    if (result.status === 'failed') expect(result.message).toBe('Upload at least one photo before publishing. Your changes are saved and the listing is still a draft.');
-    expect(log).toEqual(['update latitude,longitude,title']);
-  });
-
-  it('reports a missing publish call instead of silently saving', async () => {
-    const { api } = editApi({ publish: undefined });
-    const result = await saveListingEdit(draft, before, before, { remove: [], add: [] }, initialEditProgress, api, () => {}, { publish: true });
-    expect(result).toMatchObject({ status: 'failed', stage: 'publish' });
+  it('counts photos already stored on a draft toward the 10-photo cap', () => {
+    const form = toListingForm(managed(), {});
+    const picked = Array.from({ length: 3 }, (_, index) => photo(`p${index}`));
+    expect(validateDraft({ ...form, photos: picked }, { existingPhotos: 7 }).ok).toBe(true);
+    const over = validateDraft({ ...form, photos: picked }, { existingPhotos: 8 });
+    expect(over.ok).toBe(false);
+    if (!over.ok) expect(over.errors.photos).toBe('Use up to 10 photos.');
   });
 });

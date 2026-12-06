@@ -14,9 +14,10 @@ import { BottomTabInset, Spacing } from '@/constants/theme';
 import { useAmenities } from '@/hooks/use-amenities';
 import { listings } from '@/services/backend';
 import type { PropertyType } from '@/services/contracts';
-import { emptyListing, LIMITS, parseCoordinates, validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
+import { markListingsChanged } from '@/services/listing-changes';
+import { emptyListing, LIMITS, parseCoordinates, validateDraft, validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
 import { mapUrl } from '@/services/listing-format';
-import { initialProgress, publishListing, type PublishApi, type PublishProgress, type PublishStep } from '@/services/listing-publish';
+import { initialProgress, publishListing, saveDraft, type PublishApi, type PublishProgress, type PublishStep } from '@/services/listing-publish';
 import { media } from '@/services/media';
 
 const TYPES: { value: PropertyType; label: string; description: string }[] = [
@@ -50,6 +51,8 @@ function NewListing() {
   const [errors, setErrors] = useState<ListingErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [step, setStep] = useState<PublishStep | null>(null);
+  // Which button started the work, so only that one shows the spinner.
+  const [action, setAction] = useState<'publish' | 'draft' | null>(null);
   const [photoErrors, setPhotoErrors] = useState<Record<string, string>>({});
   // Kept across attempts so a retry reuses the draft and skips photos already stored.
   const progress = useRef<PublishProgress>(initialProgress);
@@ -75,14 +78,42 @@ function NewListing() {
       return;
     }
     setPhotoErrors({});
+    setAction('publish');
     const result = await publishListing(checked.input, form.photos, progress.current, api, setStep);
     setStep(null);
+    setAction(null);
     progress.current = result.progress;
     setSaved(result.progress);
     if (result.status === 'published') {
       // Leave this screen instead of jumping to another tab. Otherwise the form stays open here, still
       // remembering the listing it just published, and "Publish" fails with "Only a draft can be published."
       // My listings reloads when it regains focus, so the new listing is already in the list.
+      markListingsChanged(result.listing.id, 'Listing published. Students can find it now.');
+      router.dismissTo('/my-listings');
+      return;
+    }
+    setPhotoErrors(result.photoErrors);
+    setFormError(result.message);
+  };
+
+  // Keeps the listing as a draft that only the owner can see. Needs just a title, type and address.
+  const submitDraft = async () => {
+    setFormError(null);
+    const checked = validateDraft(form);
+    if (!checked.ok) {
+      setErrors(checked.errors);
+      setFormError('Check the highlighted fields. A draft needs at least a title, a property type and an address.');
+      return;
+    }
+    setPhotoErrors({});
+    setAction('draft');
+    const result = await saveDraft(checked.input, form.photos, progress.current, api, setStep);
+    setStep(null);
+    setAction(null);
+    progress.current = result.progress;
+    setSaved(result.progress);
+    if (result.status === 'saved') {
+      markListingsChanged(result.progress.draftId ?? undefined, 'Draft saved. Only you can see it. Finish it and publish when it’s ready.');
       router.dismissTo('/my-listings');
       return;
     }
@@ -167,7 +198,11 @@ function NewListing() {
         </View>
       )}
       {formError && !busy ? <Notice tone="error">{formError}</Notice> : null}
-      <Button label={draft ? 'Try publishing again' : 'Publish listing'} onPress={submit} busy={busy} />
+      <Button label={draft ? 'Try publishing again' : 'Publish listing'} onPress={submit} busy={busy && action === 'publish'} disabled={busy} />
+      <Button variant="secondary" label={draft ? 'Save draft again' : 'Save as draft'} onPress={submitDraft} busy={busy && action === 'draft'} disabled={busy} />
+      <ThemedText type="small" themeColor="textSecondary">
+        A draft is saved to My listings and only you can see it. It needs a title, property type and address; photos and the rest can wait until you publish.
+      </ThemedText>
       {draft && !busy && (
         <Button variant="secondary" label="Finish later" onPress={() => router.replace('/my-listings')} />
       )}

@@ -22,7 +22,7 @@ import { listings } from '@/services/backend';
 import type { ManagedListing, Photo } from '@/services/contracts';
 import { backendError } from '@/services/errors';
 import { markListingsChanged } from '@/services/listing-changes';
-import { PHOTO_MAX, photoProblem, toListingForm, validateListingDetails, type ListingErrors, type ListingForm } from '@/services/listing-form';
+import { PHOTO_MAX, photoProblem, toListingForm, validateDraft, validateListingDetails, type ListingErrors, type ListingForm } from '@/services/listing-form';
 import { media } from '@/services/media';
 import { findOwnListing } from '@/services/owner-listings';
 
@@ -99,10 +99,13 @@ function Editor({ listing, amenityIds, onChange }: {
     setErrors((current) => ({ ...current, [key]: undefined, ...(key === 'coordinates' ? { coordinatesConfirmed: undefined } : {}) }));
   };
 
-  /** Saves the form; resolves false when a field needs fixing or the save failed. */
-  const save = async (): Promise<boolean> => {
+  /**
+   * Saves the form; resolves false when a field needs fixing or the save failed. Saving a draft only needs a
+   * title, type and address; publishing it, or saving a live listing, needs every detail (FR9, FR10).
+   */
+  const save = async (kind: 'save' | 'publish'): Promise<boolean> => {
     setError(null);
-    const checked = validateListingDetails(form);
+    const checked = draft && kind === 'save' ? validateDraft(form, { existingPhotos: listing.photos.length }) : validateListingDetails(form);
     if (!checked.ok) { setErrors(checked.errors); setError('Check the highlighted fields.'); return false; }
     try {
       onChange(await listings.update(listing.id, checked.input));
@@ -118,7 +121,7 @@ function Editor({ listing, amenityIds, onChange }: {
   const run = async (kind: 'save' | 'publish') => {
     setBusy(kind);
     try {
-      if (!(await save())) return;
+      if (!(await save(kind))) return;
       if (kind === 'save') { show({ message: 'Changes saved' }); return; }
       const published = await listings.publish(listing.id);
       markListingsChanged();

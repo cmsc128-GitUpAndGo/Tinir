@@ -16,9 +16,9 @@ import { useTheme } from '@/hooks/use-theme';
 import { listings } from '@/services/backend';
 import type { ManagedListing } from '@/services/contracts';
 import { markListingsChanged } from '@/services/listing-changes';
-import { emptyListing, LISTING_STEPS, stepErrors, validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
+import { emptyListing, LISTING_STEPS, stepErrors, validateDraft, validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
 import { priceLabel, propertyTypeLabel } from '@/services/listing-format';
-import { initialProgress, publishListing, type PublishApi, type PublishProgress, type PublishStep } from '@/services/listing-publish';
+import { initialProgress, publishListing, saveDraft, type PublishApi, type PublishProgress, type PublishStep } from '@/services/listing-publish';
 import { media } from '@/services/media';
 
 const api: PublishApi = {
@@ -30,7 +30,7 @@ const api: PublishApi = {
   publish: listings.publish,
 };
 
-/** FR9: a verified owner publishes a listing with details, photos and a price-visibility choice. */
+/** FR9: a verified owner publishes a listing with details, photos and a price-visibility choice, or saves it as a draft. */
 export default function NewListingScreen() {
   return <RoleGate area="my-listings">{() => <NewListing />}</RoleGate>;
 }
@@ -39,7 +39,11 @@ type Phase =
   | { kind: 'editing' }
   | { kind: 'publishing'; step: PublishStep }
   | { kind: 'failed'; message: string; stage: 'save' | 'photos' | 'publish' }
-  | { kind: 'published'; listing: ManagedListing };
+  | { kind: 'published'; listing: ManagedListing }
+  | { kind: 'draftSaved' };
+
+/** Sends the owner to the first step that has a problem. */
+const firstStepWith = (errors: ListingErrors) => LISTING_STEPS.findIndex((_, index) => Object.keys(stepErrors(errors, index)).length > 0);
 
 /** Four steps, each checked before Continue; the last uploads photos and publishes (FR9, NFR12). */
 function NewListing() {
@@ -51,6 +55,8 @@ function NewListing() {
   // Kept across attempts so a retry reuses the draft and skips photos already stored.
   const progress = useRef<PublishProgress>(initialProgress);
   const [saved, setSaved] = useState<PublishProgress>(initialProgress);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
 
   const set = <K extends keyof ListingForm>(key: K, value: ListingForm[K]) => {
     setForm((current) => ({
@@ -74,12 +80,12 @@ function NewListing() {
     const checked = validateListing(form);
     if (!checked.ok) {
       setErrors(checked.errors);
-      // Send the owner to the first step with a problem.
-      const first = LISTING_STEPS.findIndex((_, index) => Object.keys(stepErrors(checked.errors, index)).length > 0);
+      const first = firstStepWith(checked.errors);
       if (first >= 0) setStep(first);
       return;
     }
     setPhotoErrors({});
+    setDraftError(null);
     setPhase({ kind: 'publishing', step: { step: 'saving' } });
     const result = await publishListing(checked.input, form.photos, progress.current, api, (current) => setPhase({ kind: 'publishing', step: current }));
     progress.current = result.progress;
@@ -93,10 +99,39 @@ function NewListing() {
     setPhase({ kind: 'failed', message: result.message, stage: result.stage });
   };
 
+  /**
+   * Keeps an unfinished listing in My listings, visible only to the owner (FR9, FR10). It needs a title, type and
+   * address; anything else entered must be valid. Saving again updates the same draft.
+   */
+  const saveAsDraft = async () => {
+    setDraftError(null);
+    const checked = validateDraft(form);
+    if (!checked.ok) {
+      setErrors(checked.errors);
+      const first = firstStepWith(checked.errors);
+      if (first >= 0) setStep(first);
+      return;
+    }
+    setPhotoErrors({});
+    setSavingDraft(true);
+    const result = await saveDraft(checked.input, form.photos, progress.current, api);
+    setSavingDraft(false);
+    progress.current = result.progress;
+    setSaved(result.progress);
+    if (result.status === 'saved') {
+      markListingsChanged();
+      setPhase({ kind: 'draftSaved' });
+      return;
+    }
+    setPhotoErrors(result.photoErrors);
+    setDraftError(result.message);
+  };
+
   const back = () => (step > 0 ? setStep(step - 1) : goBack('/my-listings'));
 
   if (phase.kind === 'publishing') return <Publishing step={phase.step} total={form.photos.length} />;
   if (phase.kind === 'published') return <Published listing={phase.listing} cover={form.photos[0]?.uri} />;
+  if (phase.kind === 'draftSaved') return <DraftSaved title={form.title.trim()} onKeepEditing={() => setPhase({ kind: 'editing' })} />;
   if (phase.kind === 'failed') {
     return (
       <Screen pageTitle="New listing" width={FormWidth} header={<AppHeader title="New listing" back={() => goBack('/my-listings')} backLabel="Back to my listings" />}>
@@ -127,14 +162,21 @@ function NewListing() {
       )}
       footer={(
         <ActionBar>
-          {step > 0 ? <View style={styles.flex}><Button variant="secondary" label="Back" onPress={back} /></View> : null}
+          {step > 0 ? <View style={styles.flex}><Button variant="secondary" label="Back" disabled={savingDraft} onPress={back} /></View> : null}
           <View style={styles.flex}>
-            {last ? <Button label="Publish" onPress={() => void publish()} /> : <Button label="Continue" onPress={next} />}
+            <Button variant="secondary" label="Save draft" busy={savingDraft} accessibilityHint="Keeps it in My listings. Only you can see a draft."
+              onPress={() => void saveAsDraft()} />
+          </View>
+          <View style={styles.flex}>
+            {last
+              ? <Button label="Publish" disabled={savingDraft} onPress={() => void publish()} />
+              : <Button label="Continue" disabled={savingDraft} onPress={next} />}
           </View>
         </ActionBar>
       )}>
       <ThemedText type="title" accessibilityRole="header">{LISTING_STEPS[step].title}</ThemedText>
       {Object.values(errors).some(Boolean) ? <Notice tone="error">Check the highlighted fields.</Notice> : null}
+      {draftError ? <Notice tone="error">{`Couldn’t save the draft. ${draftError}`}</Notice> : null}
       {step === 0 && <BasicsFields {...fieldProps} />}
       {step === 1 && <LocationFields {...fieldProps} />}
       {step === 2 && <PriceFields {...fieldProps} />}
@@ -219,6 +261,18 @@ function Published({ listing, cover }: { listing: ManagedListing; cover?: string
         {cover ? <Image source={{ uri: cover }} style={styles.publishedPhoto} contentFit="cover" accessibilityIgnoresInvertColors /> : null}
         <Button label="View listing" onPress={() => router.replace(`/listing/${listing.id}`)} />
         <Button variant="secondary" label="Back to my listings" onPress={() => router.dismissTo('/my-listings')} />
+      </EmptyState>
+    </Screen>
+  );
+}
+
+function DraftSaved({ title, onKeepEditing }: { title: string; onKeepEditing: () => void }) {
+  return (
+    <Screen pageTitle="Draft saved" width={FormWidth} header={<AppHeader title="New listing" />}>
+      <EmptyState icon="check" tone="success" title="Draft saved"
+        body={`“${title}” is under Drafts in My listings. Only you can see it until you publish it.`}>
+        <Button label="Back to my listings" onPress={() => router.dismissTo('/my-listings')} />
+        <Button variant="secondary" label="Keep editing" onPress={onKeepEditing} />
       </EmptyState>
     </Screen>
   );

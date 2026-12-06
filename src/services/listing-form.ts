@@ -226,7 +226,7 @@ export function priceText(centavos: number | null | undefined): string {
 
 /**
  * FR10: an owner's listing as the edit form holds it. Amenities come back as names, so `amenityIds` maps
- * them to IDs; names it doesn't know are dropped. A stored pin counts as already checked.
+ * them to IDs; names it doesn't know are dropped. A published listing's stored pin counts as already checked.
  */
 export function toListingForm(listing: ManagedListing, amenityIds: Record<string, string>): ListingForm {
   const pinned = typeof listing.latitude === 'number' && typeof listing.longitude === 'number';
@@ -238,7 +238,9 @@ export function toListingForm(listing: ManagedListing, amenityIds: Record<string
     description: listing.description,
     houseRules: listing.house_rules,
     coordinates: pinned ? formatCoordinates({ latitude: listing.latitude!, longitude: listing.longitude! }) : '',
-    coordinatesConfirmed: pinned,
+    // A draft may have been saved before its pin was checked, and the check isn't stored, so it is asked
+    // again before publishing.
+    coordinatesConfirmed: pinned && listing.status !== 'draft',
     priceVisible: listing.price_visible,
     price: priceText(listing.price_amount),
     pricePeriod: listing.price_period ?? 'monthly',

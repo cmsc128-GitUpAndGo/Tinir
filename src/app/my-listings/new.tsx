@@ -1,29 +1,24 @@
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { ExternalLink } from '@/components/external-link';
-import { FilterChip } from '@/components/filter-chip';
-import { Button, Choice, ERROR_COLOR, Notice, TextField } from '@/components/form';
+import { Button, Notice } from '@/components/form';
+import { BasicsFields, LocationFields, PriceFields } from '@/components/listing-fields';
 import { PhotoPicker } from '@/components/photo-picker';
 import { RoleGate } from '@/components/role-gate';
+import { ActionBar, AppHeader, goBack, Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, Spacing } from '@/constants/theme';
-import { useAmenities } from '@/hooks/use-amenities';
+import { Icon } from '@/components/ui/icon';
+import { EmptyState } from '@/components/ui/parts';
+import { FormWidth, Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { listings } from '@/services/backend';
-import type { PropertyType } from '@/services/contracts';
-import { emptyListing, LIMITS, parseCoordinates, validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
-import { mapUrl } from '@/services/listing-format';
+import type { ManagedListing } from '@/services/contracts';
+import { emptyListing, LISTING_STEPS, stepErrors, validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
+import { priceLabel, propertyTypeLabel } from '@/services/listing-format';
 import { initialProgress, publishListing, type PublishApi, type PublishProgress, type PublishStep } from '@/services/listing-publish';
 import { media } from '@/services/media';
-
-const TYPES: { value: PropertyType; label: string; description: string }[] = [
-  { value: 'bedspace', label: 'Bedspace', description: 'A bed in a shared room.' },
-  { value: 'room', label: 'Room', description: 'A private room in a shared house.' },
-  { value: 'apartment', label: 'Apartment', description: 'A whole unit.' },
-];
 
 const api: PublishApi = {
   create: listings.create,
@@ -39,22 +34,22 @@ export default function NewListingScreen() {
   return <RoleGate area="my-listings">{() => <NewListing />}</RoleGate>;
 }
 
-function stepLabel(step: PublishStep): string {
-  if (step.step === 'saving') return 'Saving your listing…';
-  if (step.step === 'uploading') return `Uploading photo ${step.index} of ${step.total}…`;
-  return 'Publishing…';
-}
+type Phase =
+  | { kind: 'editing' }
+  | { kind: 'publishing'; step: PublishStep }
+  | { kind: 'failed'; message: string; stage: 'save' | 'photos' | 'publish' }
+  | { kind: 'published'; listing: ManagedListing };
 
+/** Four steps, each checked before Continue; the last uploads photos and publishes (FR9, NFR12). */
 function NewListing() {
+  const [step, setStep] = useState(0);
   const [form, setForm] = useState<ListingForm>(emptyListing);
   const [errors, setErrors] = useState<ListingErrors>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [step, setStep] = useState<PublishStep | null>(null);
   const [photoErrors, setPhotoErrors] = useState<Record<string, string>>({});
+  const [phase, setPhase] = useState<Phase>({ kind: 'editing' });
   // Kept across attempts so a retry reuses the draft and skips photos already stored.
   const progress = useRef<PublishProgress>(initialProgress);
   const [saved, setSaved] = useState<PublishProgress>(initialProgress);
-  const busy = step !== null;
 
   const set = <K extends keyof ListingForm>(key: K, value: ListingForm[K]) => {
     setForm((current) => ({
@@ -66,173 +61,176 @@ function NewListing() {
     setErrors((current) => ({ ...current, [key]: undefined, ...(key === 'coordinates' ? { coordinatesConfirmed: undefined } : {}) }));
   };
 
-  const submit = async () => {
-    setFormError(null);
+  const next = () => {
+    const checked = validateListing(form);
+    const here = checked.ok ? {} : stepErrors(checked.errors, step);
+    if (Object.keys(here).length) { setErrors(here); return; }
+    setErrors({});
+    setStep((value) => value + 1);
+  };
+
+  const publish = async () => {
     const checked = validateListing(form);
     if (!checked.ok) {
       setErrors(checked.errors);
-      setFormError('Check the highlighted fields.');
+      // Send the owner to the first step with a problem.
+      const first = LISTING_STEPS.findIndex((_, index) => Object.keys(stepErrors(checked.errors, index)).length > 0);
+      if (first >= 0) setStep(first);
       return;
     }
     setPhotoErrors({});
-    const result = await publishListing(checked.input, form.photos, progress.current, api, setStep);
-    setStep(null);
+    setPhase({ kind: 'publishing', step: { step: 'saving' } });
+    const result = await publishListing(checked.input, form.photos, progress.current, api, (current) => setPhase({ kind: 'publishing', step: current }));
     progress.current = result.progress;
     setSaved(result.progress);
     if (result.status === 'published') {
-      router.replace(`/listing/${result.listing.id}`);
+      setPhase({ kind: 'published', listing: result.listing });
       return;
     }
     setPhotoErrors(result.photoErrors);
-    setFormError(result.message);
+    setPhase({ kind: 'failed', message: result.message, stage: result.stage });
   };
 
-  const point = parseCoordinates(form.coordinates);
-  const map = point ? mapUrl(point) : null;
-  const draft = saved.draftId !== null;
+  const back = () => (step > 0 ? setStep(step - 1) : goBack('/my-listings'));
 
+  if (phase.kind === 'publishing') return <Publishing step={phase.step} total={form.photos.length} />;
+  if (phase.kind === 'published') return <Published listing={phase.listing} cover={form.photos[0]?.uri} />;
+  if (phase.kind === 'failed') {
+    return (
+      <Screen pageTitle="New listing" width={FormWidth} header={<AppHeader title="New listing" back={() => goBack('/my-listings')} backLabel="Back to my listings" />}>
+        <EmptyState icon="error" tone="danger" title="Couldn’t publish yet"
+          body={saved.draftId ? `${phase.message} Nothing you entered was lost.` : phase.message}>
+          <Button label="Try publishing again" onPress={() => void publish()} />
+          {phase.stage === 'photos' ? <Button variant="secondary" label="Review photos" onPress={() => { setStep(3); setPhase({ kind: 'editing' }); }} /> : null}
+          {saved.draftId ? <Button variant="secondary" label="Finish later" onPress={() => router.replace('/my-listings')} /> : null}
+        </EmptyState>
+      </Screen>
+    );
+  }
+
+  const last = step === LISTING_STEPS.length - 1;
+  const fieldProps = { form, errors, set };
   return (
-    <FormLayout>
-      <Section title="About the place">
-        <TextField label="Title" value={form.title} onChangeText={(v) => set('title', v)} error={errors.title}
-          placeholder="e.g. Quiet room near the UPV gate" maxLength={LIMITS.title} editable={!busy} />
-        <View style={styles.group} accessibilityRole="radiogroup" accessibilityLabel="Property type">
-          <ThemedText type="smallBold">Property type</ThemedText>
-          {TYPES.map((type) => (
-            <Choice key={type.value} label={type.label} description={type.description} selected={form.type === type.value}
-              onPress={() => !busy && set('type', type.value)} />
-          ))}
-          <FieldError message={errors.type} />
-        </View>
-        <TextField label="Description" value={form.description} onChangeText={(v) => set('description', v)} error={errors.description}
-          optional multiline maxLength={LIMITS.description} editable={!busy} />
-        <TextField label="House rules" value={form.houseRules} onChangeText={(v) => set('houseRules', v)} error={errors.houseRules}
-          optional multiline maxLength={LIMITS.houseRules} placeholder="e.g. Curfew at 10 PM, no pets" editable={!busy} />
-        <Amenities selected={form.amenityIds} disabled={busy}
-          onToggle={(id) => set('amenityIds', form.amenityIds.includes(id) ? form.amenityIds.filter((a) => a !== id) : [...form.amenityIds, id])} />
-      </Section>
-
-      <Section title="Location">
-        <TextField label="Address" value={form.address} onChangeText={(v) => set('address', v)} error={errors.address}
-          autoComplete="street-address" maxLength={LIMITS.address} editable={!busy} />
-        <TextField label="Area" value={form.area} onChangeText={(v) => set('area', v)} error={errors.area} optional
-          hint="A general area shown on listing cards, e.g. Sapa, Miagao." maxLength={LIMITS.area} editable={!busy} />
-        <TextField label="Map coordinates" value={form.coordinates} onChangeText={(v) => set('coordinates', v)} error={errors.coordinates}
-          hint="In a map app, press and hold the place, then copy its latitude and longitude." placeholder="10.643500, 122.228500"
-          autoCapitalize="none" autoCorrect={false} keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'} editable={!busy} />
-        {map && (
-          <View style={styles.group}>
-            <ExternalLink href={map}><ThemedText type="linkPrimary">Check this pin on the map ↗</ThemedText></ExternalLink>
-            <Checkbox label="The map pin shows my property" checked={form.coordinatesConfirmed} disabled={busy}
-              onPress={() => { setForm((c) => ({ ...c, coordinatesConfirmed: !c.coordinatesConfirmed })); setErrors((c) => ({ ...c, coordinatesConfirmed: undefined })); }} />
-            <FieldError message={errors.coordinatesConfirmed} />
+    <Screen
+      // A new step starts at the top of the page.
+      key={step}
+      pageTitle="New listing"
+      width={FormWidth}
+      header={(
+        <>
+          <AppHeader title="New listing" back={back} backLabel={step > 0 ? 'Previous step' : 'Back to my listings'}
+            right={<ThemedText type="caption" themeColor="textSecondary" style={styles.count}>{step + 1} of {LISTING_STEPS.length}</ThemedText>} />
+          <StepBar step={step} />
+        </>
+      )}
+      footer={(
+        <ActionBar>
+          {step > 0 ? <View style={styles.flex}><Button variant="secondary" label="Back" onPress={back} /></View> : null}
+          <View style={styles.flex}>
+            {last ? <Button label="Publish" onPress={() => void publish()} /> : <Button label="Continue" onPress={next} />}
           </View>
-        )}
-      </Section>
-
-      <Section title="Price and availability">
-        <View style={styles.group} accessibilityRole="radiogroup" accessibilityLabel="Price visibility">
-          <ThemedText type="smallBold">Price visibility</ThemedText>
-          <Choice label="Hide the price" description="Students see “Contact owner for price”." selected={!form.priceVisible}
-            onPress={() => !busy && set('priceVisible', false)} />
-          <Choice label="Show the price" description="Everyone browsing sees the amount." selected={form.priceVisible}
-            onPress={() => !busy && set('priceVisible', true)} />
-        </View>
-        <TextField label="Price (₱)" value={form.price} onChangeText={(v) => set('price', v)} error={errors.price}
-          optional={!form.priceVisible} hint={form.priceVisible ? undefined : 'Optional. Kept private while the price is hidden.'}
-          placeholder="e.g. 2,500" keyboardType="decimal-pad" editable={!busy} />
-        <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Price period">
-          <FilterChip role="radio" label="Per month" selected={form.pricePeriod === 'monthly'} onPress={() => !busy && set('pricePeriod', 'monthly')} />
-          <FilterChip role="radio" label="Per semester" selected={form.pricePeriod === 'semester'} onPress={() => !busy && set('pricePeriod', 'semester')} />
-        </View>
-        <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Availability">
-          <FilterChip role="radio" label="Available" selected={form.availability === 'available'} onPress={() => !busy && set('availability', 'available')} />
-          <FilterChip role="radio" label="Full" selected={form.availability === 'full'} onPress={() => !busy && set('availability', 'full')} />
-        </View>
-        <TextField label="Open slots" value={form.slots} onChangeText={(v) => set('slots', v)} error={errors.slots} optional
-          keyboardType="number-pad" maxLength={3} editable={!busy} />
-      </Section>
-
-      <Section title="Photos">
-        <PhotoPicker photos={form.photos} onChange={(photos) => set('photos', photos)} error={errors.photos}
-          status={{ uploaded: saved.uploaded, errors: photoErrors }} disabled={busy} />
-      </Section>
-
-      {step && (
-        <View accessibilityLiveRegion="polite">
-          <Notice tone="info">{stepLabel(step)}</Notice>
-        </View>
+        </ActionBar>
+      )}>
+      <ThemedText type="title" accessibilityRole="header">{LISTING_STEPS[step].title}</ThemedText>
+      {Object.values(errors).some(Boolean) ? <Notice tone="error">Check the highlighted fields.</Notice> : null}
+      {step === 0 && <BasicsFields {...fieldProps} />}
+      {step === 1 && <LocationFields {...fieldProps} />}
+      {step === 2 && <PriceFields {...fieldProps} />}
+      {step === 3 && (
+        <>
+          <PhotoPicker photos={form.photos} onChange={(photos) => set('photos', photos)} error={errors.photos}
+            status={{ uploaded: saved.uploaded, errors: photoErrors }} />
+          <Preview form={form} />
+        </>
       )}
-      {formError && !busy ? <Notice tone="error">{formError}</Notice> : null}
-      <Button label={draft ? 'Try publishing again' : 'Publish listing'} onPress={submit} busy={busy} />
-      {draft && !busy && (
-        <Button variant="secondary" label="Finish later" onPress={() => router.replace('/my-listings')} />
-      )}
-    </FormLayout>
+    </Screen>
   );
 }
 
-function Amenities({ selected, onToggle, disabled }: { selected: string[]; onToggle: (id: string) => void; disabled: boolean }) {
-  const { rows, status, retry } = useAmenities();
+function StepBar({ step }: { step: number }) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.bar, { backgroundColor: theme.backgroundSelected }]} accessibilityRole="progressbar"
+      accessibilityValue={{ min: 1, max: LISTING_STEPS.length, now: step + 1, text: `Step ${step + 1} of ${LISTING_STEPS.length}` }}>
+      <View style={[styles.barFill, { backgroundColor: theme.primary, width: `${((step + 1) / LISTING_STEPS.length) * 100}%` }]} />
+    </View>
+  );
+}
+
+/** How the card will look to students, from what the owner has entered so far. */
+function Preview({ form }: { form: ListingForm }) {
+  const theme = useTheme();
+  const amount = Number(form.price.replace(/,/g, ''));
+  const price = form.priceVisible && amount > 0
+    ? priceLabel({ price_visible: true, price_amount: Math.round(amount * 100), price_period: form.pricePeriod })
+    : 'Contact for price';
   return (
     <View style={styles.group}>
-      <ThemedText type="smallBold">Amenities <ThemedText type="small" themeColor="textSecondary">(optional)</ThemedText></ThemedText>
-      {status === 'loading' && <ThemedText type="small" themeColor="textSecondary">Loading amenities…</ThemedText>}
-      {status === 'error' && (
-        <View style={styles.chips}>
-          <ThemedText type="small" themeColor="textSecondary">Couldn’t load amenities.</ThemedText>
-          <Pressable accessibilityRole="button" onPress={retry} style={styles.link}><ThemedText type="linkPrimary">Try again</ThemedText></Pressable>
+      <ThemedText type="smallBold">How students will see it</ThemedText>
+      <View style={[styles.preview, { borderColor: theme.border }]}>
+        <View style={[styles.previewPhoto, { backgroundColor: theme.backgroundElement }]}>
+          {form.photos[0] ? <Image source={{ uri: form.photos[0].uri }} style={StyleSheet.absoluteFill} contentFit="cover" /> : <Icon name="photo" size={24} color="textSecondary" />}
         </View>
-      )}
-      {status === 'ready' && (
-        <View style={styles.chips}>
-          {rows.map((row) => <FilterChip key={row.id} label={row.name} selected={selected.includes(row.id)} onPress={() => !disabled && onToggle(row.id)} />)}
+        <View style={styles.previewBody}>
+          <ThemedText type="section">{price}</ThemedText>
+          <ThemedText type="smallBold" numberOfLines={1}>{form.title.trim() || 'Your title'}</ThemedText>
+          <ThemedText type="caption" themeColor="textSecondary">
+            {form.type ? propertyTypeLabel(form.type) : 'Type'}{form.area.trim() ? ` · ${form.area.trim()}` : ''}
+          </ThemedText>
         </View>
-      )}
+      </View>
     </View>
   );
 }
 
-function Checkbox({ label, checked, onPress, disabled }: { label: string; checked: boolean; onPress: () => void; disabled?: boolean }) {
-  return <FilterChip label={label} selected={checked} onPress={() => !disabled && onPress()} />;
-}
-
-function FieldError({ message }: { message?: string }) {
-  return message ? <ThemedText type="small" style={{ color: ERROR_COLOR }} accessibilityLiveRegion="polite">{message}</ThemedText> : null;
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Publishing({ step, total }: { step: PublishStep; total: number }) {
+  const order = ['saving', 'uploading', 'publishing'] as const;
+  const at = order.indexOf(step.step);
+  const rows = [
+    { label: 'Save the draft', done: at > 0, active: at === 0 },
+    { label: step.step === 'uploading' ? `Upload photos, ${step.index} of ${step.total}` : `Upload ${total} ${total === 1 ? 'photo' : 'photos'}`, done: at > 1, active: at === 1 },
+    { label: 'Publish', done: false, active: at === 2 },
+  ];
   return (
-    <View style={styles.section}>
-      <ThemedText type="smallBold" themeColor="textSecondary" accessibilityRole="header">{title.toUpperCase()}</ThemedText>
-      {children}
-    </View>
+    <Screen pageTitle="Publishing" width={FormWidth} header={<AppHeader title="Publishing" />}>
+      <View style={styles.group} accessibilityLiveRegion="polite">
+        <ThemedText type="title" accessibilityRole="header">Putting your listing online</ThemedText>
+        <ThemedText themeColor="textSecondary">Keep the app open. Your draft is saved first, so nothing is lost if this stops.</ThemedText>
+      </View>
+      <View>
+        {rows.map((row) => (
+          <View key={row.label} style={styles.progressRow}>
+            {row.done ? <Icon name="success" size={20} color="success" /> : row.active ? <ActivityIndicator /> : <Icon name="forward" size={20} color="textSecondary" />}
+            <ThemedText type={row.active ? 'smallBold' : 'small'} themeColor={row.done || row.active ? 'text' : 'textSecondary'}>{row.label}</ThemedText>
+          </View>
+        ))}
+      </View>
+    </Screen>
   );
 }
 
-function FormLayout({ children }: { children: ReactNode }) {
-  const insets = useSafeAreaInsets();
+function Published({ listing, cover }: { listing: ManagedListing; cover?: string }) {
   return (
-    <ThemedView style={styles.screen}>
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.content, {
-        paddingTop: Platform.OS === 'web' ? Spacing.six + Spacing.three : insets.top + Spacing.four,
-        paddingBottom: insets.bottom + BottomTabInset + Spacing.four,
-      }]}>
-        <Pressable accessibilityRole="link" onPress={() => (router.canGoBack() ? router.back() : router.replace('/my-listings'))} style={styles.link}>
-          <ThemedText type="linkPrimary">‹ My listings</ThemedText>
-        </Pressable>
-        <ThemedText type="subtitle" accessibilityRole="header">New listing</ThemedText>
-        {children}
-      </ScrollView>
-    </ThemedView>
+    <Screen pageTitle="Listing published" width={FormWidth} header={<AppHeader title="New listing" />}>
+      <EmptyState icon="check" tone="success" title="Your listing is live"
+        body={`Students can find “${listing.title}” now. Their questions show up under Inquiries.`}>
+        {cover ? <Image source={{ uri: cover }} style={styles.publishedPhoto} contentFit="cover" accessibilityIgnoresInvertColors /> : null}
+        <Button label="View listing" onPress={() => router.replace(`/listing/${listing.id}`)} />
+        <Button variant="secondary" label="Back to my listings" onPress={() => router.replace('/my-listings')} />
+      </EmptyState>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: Spacing.three, gap: Spacing.four },
-  section: { gap: Spacing.three },
+  flex: { flex: 1 },
   group: { gap: Spacing.two },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
-  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  count: { paddingRight: Spacing.two },
+  bar: { height: 4, marginHorizontal: Spacing.three, borderRadius: 2, overflow: 'hidden' },
+  barFill: { height: '100%' },
+  preview: { borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden' },
+  previewPhoto: { aspectRatio: 2, alignItems: 'center', justifyContent: 'center' },
+  previewBody: { padding: Spacing.three, gap: 2 },
+  progressRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, minHeight: 52 },
+  publishedPhoto: { width: '100%', aspectRatio: 2, borderRadius: Radius.lg },
 });

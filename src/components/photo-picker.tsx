@@ -26,16 +26,18 @@ function toPicked(asset: ImagePicker.ImagePickerAsset): PickedPhoto {
  * FR9 photo selection. The first photo is the cover. Files are checked against the upload rules as they
  * are picked; the media function checks them again and strips their metadata.
  */
-export function PhotoPicker({ photos, onChange, error, status, disabled }: {
+export function PhotoPicker({ photos, onChange, error, status, disabled, reserved = 0 }: {
   photos: PickedPhoto[];
   onChange: (photos: PickedPhoto[]) => void;
   error?: string;
   /** Per-photo upload state from the last attempt: stored, or why it failed. */
   status: { uploaded: Record<string, string>; errors: Record<string, string> };
   disabled?: boolean;
+  /** Photos already stored on the listing (when editing). They use up part of the 10-photo limit. */
+  reserved?: number;
 }) {
   const theme = useTheme();
-  const room = PHOTO_MAX - photos.length;
+  const room = PHOTO_MAX - reserved - photos.length;
 
   const pick = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -61,7 +63,7 @@ export function PhotoPicker({ photos, onChange, error, status, disabled }: {
     <View style={styles.group}>
       <ThemedText type="smallBold" nativeID="photos-label">Photos</ThemedText>
       <ThemedText type="small" themeColor="textSecondary">
-        Up to {PHOTO_MAX} JPEG, PNG, or WebP photos, 5 MB each. The first photo is the cover. Location data is removed when uploaded.
+        Up to {PHOTO_MAX} JPEG, PNG, or WebP photos, 5 MB each. {reserved ? 'New photos are added after your current ones.' : 'The first photo is the cover.'} Location data is removed when uploaded.
       </ThemedText>
       {photos.map((photo, index) => {
         const problem = photoProblem(photo) ?? status.errors[photo.key];
@@ -85,7 +87,7 @@ export function PhotoPicker({ photos, onChange, error, status, disabled }: {
         );
       })}
       {room > 0
-        ? <Button variant="secondary" label={photos.length ? 'Add more photos' : 'Add photos'} onPress={pick} disabled={disabled} />
+        ? <Button variant="secondary" label={photos.length || reserved ? 'Add more photos' : 'Add photos'} onPress={pick} disabled={disabled} />
         : <ThemedText type="small" themeColor="textSecondary">You’ve added the maximum of {PHOTO_MAX} photos.</ThemedText>}
       {error ? <ThemedText type="small" style={{ color: ERROR_COLOR }} accessibilityLiveRegion="polite">{error}</ThemedText> : null}
     </View>

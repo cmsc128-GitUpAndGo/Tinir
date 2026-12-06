@@ -55,7 +55,7 @@ export default function RegisterScreen() {
 
   if (registered) {
     return (
-      <AuthScreen title="Verify your email" back={back}>
+      <AuthScreen title="Check your email" back={back} hideTitle>
         <CheckEmail email={registered.email} delivery={registered.delivery} next={next} />
       </AuthScreen>
     );
@@ -63,13 +63,13 @@ export default function RegisterScreen() {
 
   const owner = form.role === 'owner';
   return (
-    <AuthScreen title="Create an account" intro="Browse freely. An account lets students send inquiries and owners post listings."
+    <AuthScreen title="Create an account" intro="Browse freely. An account lets students contact owners and owners post listings."
       back={back}>
       <View style={styles.group} accessibilityRole="radiogroup" accessibilityLabel="Account type">
         <ThemedText type="smallBold">I am a…</ThemedText>
         <Choice label="Student" description="Find a place and contact owners." selected={form.role === 'student'} onPress={() => set('role', 'student')} />
-        <Choice label="Property Owner" description="List bedspaces, rooms, or apartments." selected={owner} onPress={() => set('role', 'owner')} />
-        {errors.role ? <Notice tone="error">{errors.role}</Notice> : null}
+        <Choice label="Property owner" description="List bedspaces, rooms, or apartments." selected={owner} onPress={() => set('role', 'owner')} />
+        {errors.role ? <ThemedText type="caption" themeColor="danger">{errors.role}</ThemedText> : null}
       </View>
 
       <View style={styles.group}>
@@ -89,23 +89,30 @@ export default function RegisterScreen() {
         )}
       </View>
 
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="caption" themeColor="textSecondary">
         We use your details to verify your account and connect students with owners. Owner contact details are shown
         only to logged-in users. By creating an account, you agree to the{' '}
-        <Link href="/auth/privacy"><ThemedText type="linkPrimary">privacy notice and terms</ThemedText></Link>.
+        <Link href="/auth/privacy"><ThemedText type="caption" themeColor="primary" style={styles.bold}>privacy notice and terms</ThemedText></Link>.
       </ThemedText>
       {formError ? <Notice tone="error">{formError}</Notice> : null}
       <Button label="Create account" onPress={submit} busy={busy} />
-      <ThemedText type="small" themeColor="textSecondary">
-        Already have an account?{' '}
-        <Link href={withReturnPath('/auth/login', next)} replace><ThemedText type="linkPrimary">Log in</ThemedText></Link>
-      </ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">
-        Didn’t get a verification email?{' '}
-        <Link href="/auth/resend"><ThemedText type="linkPrimary">Resend it</ThemedText></Link>
-      </ThemedText>
+      <View style={styles.links}>
+        <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
+          Already have an account?{' '}
+          <Link href={withReturnPath('/auth/login', next)} replace><ThemedText type="linkPrimary">Log in</ThemedText></Link>
+        </ThemedText>
+        <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
+          Didn’t get a verification email?{' '}
+          <Link href="/auth/resend"><ThemedText type="linkPrimary">Resend it</ThemedText></Link>
+        </ThemedText>
+      </View>
     </AuthScreen>
   );
 }
 
-const styles = StyleSheet.create({ group: { gap: Spacing.three } });
+const styles = StyleSheet.create({
+  group: { gap: Spacing.three },
+  links: { gap: Spacing.two },
+  center: { textAlign: 'center' },
+  bold: { fontWeight: 600 },
+});

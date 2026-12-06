@@ -1,8 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { AuthScreen } from '@/components/auth-screen';
-import { Button, Notice } from '@/components/form';
+import { Button } from '@/components/form';
+import { ThemedText } from '@/components/themed-text';
+import { EmptyState } from '@/components/ui/parts';
+import { Spacing } from '@/constants/theme';
+import { useViewer } from '@/lib/viewer-provider';
 import { completeVerification } from '@/services/auth';
 import { returnPath } from '@/services/return-path';
 import { verificationStatus, type VerificationState } from '@/services/verification-status';
@@ -16,6 +21,7 @@ export default function VerificationCallback() {
   const next = returnPath(nextParam);
   const started = useRef(false);
   const [state, setState] = useState<VerificationState>('pending');
+  const { viewer } = useViewer();
   useEffect(() => {
     if (started.current || !code || error) return;
     started.current = true;
@@ -23,11 +29,32 @@ export default function VerificationCallback() {
     void completeVerification(url.toString()).then(() => setState('verified')).catch(() => setState('failed'));
   }, [code, error]);
   const { message, tone, needsNewEmail } = verificationStatus({ code, error, state });
+  const owner = viewer.kind === 'member' && viewer.profile.role === 'owner';
+
   return (
-    <AuthScreen title="Email verification">
-      <Notice tone={tone}>{message}</Notice>
-      {needsNewEmail ? <Button label="Send a new verification email" onPress={() => router.replace('/auth/resend')} /> : null}
-      {next && tone === 'success' ? <Button label="Back to the listing" onPress={() => router.replace(next)} /> : null}
+    <AuthScreen title="Email verification" back={null} hideTitle>
+      {tone === 'info' ? (
+        <View style={styles.pending} accessibilityLiveRegion="polite">
+          <ActivityIndicator accessibilityLabel="Verifying your email" />
+          <ThemedText themeColor="textSecondary">{message}</ThemedText>
+        </View>
+      ) : tone === 'success' ? (
+        <EmptyState icon="check" tone="success" title="Your email is verified"
+          body={owner ? 'You’re signed in as a property owner. Add your first place so students can find it.' : 'You’re signed in. Save places and contact owners from any listing.'}>
+          {next ? <Button label="Back to the listing" onPress={() => router.replace(next)} /> : null}
+          {!next && owner ? <Button label="Add your first listing" icon="add" onPress={() => router.replace('/my-listings/new')} /> : null}
+          <Button variant={next || owner ? 'secondary' : 'primary'} label="Browse places" onPress={() => router.replace('/')} />
+        </EmptyState>
+      ) : (
+        <EmptyState icon="error" tone="danger" title={code && !error ? 'Verification didn’t work' : 'This link has expired'} body={message}>
+          {needsNewEmail ? <Button label="Send a new link" onPress={() => router.replace('/auth/resend')} /> : null}
+          <Button variant="secondary" label="Go to log in" onPress={() => router.replace('/auth/login')} />
+        </EmptyState>
+      )}
     </AuthScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  pending: { alignItems: 'center', gap: Spacing.three, paddingVertical: Spacing.six },
+});

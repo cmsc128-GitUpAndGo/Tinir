@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { Button, Notice } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
+import { EmptyState } from '@/components/ui/parts';
 import { Spacing } from '@/constants/theme';
 import { useResendVerification } from '@/hooks/use-resend-verification';
 import type { SignupDelivery } from '@/services/registration';
@@ -14,26 +15,14 @@ import { withReturnPath } from '@/services/return-path';
  */
 export function CheckEmail({ email, delivery = 'sent', next = null }: { email: string; delivery?: SignupDelivery; next?: Href | null }) {
   const { resend, busy, remaining, result } = useResendVerification(true, next);
+  const sent = delivery === 'sent';
   return (
     <View style={styles.panel}>
-      {delivery === 'sent' ? (
-        <Notice tone="success">
-          <ThemedText type="smallBold">Check your email to verify your account.</ThemedText>
-          <ThemedText type="small">
-            We sent a verification link to {email}. Open it on this device to finish; it expires after 24 hours.
-            No email? Check spam, or resend below. An address that already has an account gets no new link.
-          </ThemedText>
-        </Notice>
-      ) : (
-        <Notice tone="info">
-          <ThemedText type="smallBold">Your registration was received, but we couldn’t confirm the email went out.</ThemedText>
-          <ThemedText type="small">
-            Verification emails are busy right now. If no link reaches {email} in a few minutes, check spam, then
-            resend below. An address that already has an account gets no new link.
-          </ThemedText>
-        </Notice>
-      )}
-      <ThemedText type="small" themeColor="textSecondary">
+      <EmptyState icon="mail" title="Check your email"
+        body={sent
+          ? `We sent a verification link to ${email}. Open it on this device to finish. It expires after 24 hours.`
+          : `Your registration was received, but we couldn’t confirm the email went out. If no link reaches ${email} in a few minutes, resend it below.`} />
+      <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
         Until you verify, you can browse listings but can’t send inquiries, save listings, or post listings.
       </ThemedText>
       {result && <Notice tone={result.tone}>{result.message}</Notice>}
@@ -44,9 +33,15 @@ export function CheckEmail({ email, delivery = 'sent', next = null }: { email: s
         disabled={remaining > 0}
         onPress={() => resend(email)}
       />
-      <Button variant="secondary" label="Log in" onPress={() => router.replace(withReturnPath('/auth/login', next))} />
+      <Button variant="secondary" label="Go to log in" onPress={() => router.replace(withReturnPath('/auth/login', next))} />
+      <ThemedText type="caption" themeColor="textSecondary" style={styles.center}>
+        No email? Check spam. An address that already has an account gets no new link.
+      </ThemedText>
     </View>
   );
 }
 
-const styles = StyleSheet.create({ panel: { gap: Spacing.three } });
+const styles = StyleSheet.create({
+  panel: { gap: Spacing.three },
+  center: { textAlign: 'center' },
+});

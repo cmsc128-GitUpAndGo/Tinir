@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AuthScreen } from '@/components/auth-screen';
@@ -43,7 +44,7 @@ export default function PrivacyScreen() {
         </Item>
       </Section>
 
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="caption" themeColor="textSecondary">
         Tinir aims to follow the Philippine Data Privacy Act of 2012 (RA 10173) by collecting only what it needs. This notice
         is not a claim of legal certification.
       </ThemedText>
@@ -51,26 +52,20 @@ export default function PrivacyScreen() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={styles.section}>
-      <ThemedText type="smallBold" accessibilityRole="header">
-        {title}
-      </ThemedText>
+      <ThemedText type="section" accessibilityRole="header">{title}</ThemedText>
       {children}
     </View>
   );
 }
 
-function Item({ children }: { children: React.ReactNode }) {
+function Item({ children }: { children: ReactNode }) {
   return (
     <View style={styles.item}>
-      <ThemedText type="small" aria-hidden>
-        •
-      </ThemedText>
-      <ThemedText type="small" style={styles.itemText}>
-        {children}
-      </ThemedText>
+      <ThemedText themeColor="textSecondary" aria-hidden>•</ThemedText>
+      <ThemedText style={styles.itemText}>{children}</ThemedText>
     </View>
   );
 }

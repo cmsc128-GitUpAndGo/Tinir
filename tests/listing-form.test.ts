@@ -58,6 +58,16 @@ describe('listing form (FR9)', () => {
   });
 });
 
+describe('listing form when editing (FR10)', () => {
+  it('counts photos already on the listing toward the 1–10 rule', () => {
+    expect(validateListing(form({ photos: [] }))).toMatchObject({ ok: false, errors: { photos: 'Add at least one photo.' } });
+    expect(validateListing(form({ photos: [] }), { existingPhotos: 3 }).ok).toBe(true);
+    const many = Array.from({ length: 4 }, (_, i) => photo({ key: String(i) }));
+    expect(validateListing(form({ photos: many }), { existingPhotos: 7 })).toMatchObject({ ok: false, errors: { photos: 'Use up to 10 photos.' } });
+    expect(validateListing(form({ photos: many }), { existingPhotos: 6 }).ok).toBe(true);
+  });
+});
+
 describe('coordinates', () => {
   it('reads a pasted latitude, longitude pair', () => {
     expect(parseCoordinates('10.643500, 122.228500')).toEqual({ latitude: 10.6435, longitude: 122.2285 });

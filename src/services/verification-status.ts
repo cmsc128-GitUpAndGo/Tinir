@@ -1,4 +1,5 @@
-export type VerificationState = 'pending' | 'verified' | 'failed';
+/** `confirmed`: the email is verified but the person still has to log in on this browser or device. */
+export type VerificationState = 'pending' | 'verified' | 'confirmed' | 'failed';
 
 export interface VerificationStatus {
   message: string;
@@ -14,6 +15,8 @@ export interface VerificationStatus {
 export function verificationStatus({ code, error, state }: { code?: string; error?: string; state: VerificationState }): VerificationStatus {
   if (!code || error) return { message: 'This verification link is invalid or expired. Request a new email.', tone: 'error', needsNewEmail: true };
   if (state === 'verified') return { message: 'Your email is verified.', tone: 'success', needsNewEmail: false };
+  // The link confirmed the address, but this browser or device could not be signed in from it.
+  if (state === 'confirmed') return { message: 'Your email is verified. Log in to continue.', tone: 'success', needsNewEmail: false };
   if (state === 'failed') {
     return { message: 'Verification failed. Open the latest link on the device where you registered, or request a new email.', tone: 'error', needsNewEmail: true };
   }

@@ -9,7 +9,7 @@ import { EmptyState } from '@/components/ui/parts';
 import { Spacing } from '@/constants/theme';
 import { useViewer } from '@/lib/viewer-provider';
 import { completeVerification } from '@/services/auth';
-import { returnPath } from '@/services/return-path';
+import { returnPath, withReturnPath } from '@/services/return-path';
 import { verificationStatus, type VerificationState } from '@/services/verification-status';
 
 /**
@@ -26,7 +26,9 @@ export default function VerificationCallback() {
     if (started.current || !code || error) return;
     started.current = true;
     const url = new URL('tinir://auth/callback'); url.searchParams.set('code', code);
-    void completeVerification(url.toString()).then(() => setState('verified')).catch(() => setState('failed'));
+    void completeVerification(url.toString())
+      .then((outcome) => setState(outcome === 'signed-in' ? 'verified' : 'confirmed'))
+      .catch(() => setState('failed'));
   }, [code, error]);
   const { message, tone, needsNewEmail } = verificationStatus({ code, error, state });
   const owner = viewer.kind === 'member' && viewer.profile.role === 'owner';
@@ -38,6 +40,10 @@ export default function VerificationCallback() {
           <ActivityIndicator accessibilityLabel="Verifying your email" />
           <ThemedText themeColor="textSecondary">{message}</ThemedText>
         </View>
+      ) : state === 'confirmed' ? (
+        <EmptyState icon="check" tone="success" title="Your email is verified" body="Log in to continue.">
+          <Button label="Log in" onPress={() => router.replace(withReturnPath('/auth/login', next))} />
+        </EmptyState>
       ) : tone === 'success' ? (
         <EmptyState icon="check" tone="success" title="Your email is verified"
           body={owner ? 'You’re signed in as a property owner. Add your first place so students can find it.' : 'You’re signed in. Save places and contact owners from any listing.'}>

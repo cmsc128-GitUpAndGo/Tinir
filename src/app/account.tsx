@@ -117,7 +117,7 @@ function SignedIn({ current, onLogout }: { current: Profile; onLogout: OnLogout 
         {current.contact_number ? (
           <ListRow label="Contact number" detail={owner ? 'Shown to logged-in users on your listings' : undefined} value={current.contact_number} />
         ) : null}
-        <ListRow label="Privacy notice and terms" icon="info" onPress={() => router.push('/auth/privacy')} />
+        <ListRow label="Privacy notice and terms" icon="info" onPress={() => router.push({ pathname: '/auth/privacy', params: { from: 'account' } })} />
       </View>
 
       <Button variant="danger" icon="logout" label="Log out" busy={leaving} onPress={() => signOut(setLeaving, onLogout)} />

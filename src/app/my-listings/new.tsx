@@ -27,6 +27,7 @@ const api: PublishApi = {
   // Web hands over the browser File; native uploads stream the local file by URI.
   upload: (id: string, photo: PickedPhoto) => media.upload(id, photo.file ?? { uri: photo.uri, name: photo.name, type: photo.type }),
   removePhoto: media.remove,
+  reorderPhotos: listings.reorderPhotos,
   publish: listings.publish,
 };
 

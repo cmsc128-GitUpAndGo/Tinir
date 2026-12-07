@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { Button, IconButton, Notice } from '@/components/form';
 import { BasicsFields, LocationFields, PriceFields } from '@/components/listing-fields';
-import { pickPhotos } from '@/components/photo-picker';
+import { PhotoMoves, pickPhotos } from '@/components/photo-picker';
 import { RoleGate } from '@/components/role-gate';
 import { ActionBar, AppHeader, goBack, Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -25,6 +25,7 @@ import { markListingsChanged } from '@/services/listing-changes';
 import { PHOTO_MAX, photoProblem, toListingForm, validateDraft, validateListingDetails, type ListingErrors, type ListingForm } from '@/services/listing-form';
 import { media } from '@/services/media';
 import { findOwnListing } from '@/services/owner-listings';
+import { movePhoto } from '@/services/photo-order';
 
 /** FR10: an owner edits, publishes or archives one of their own listings. */
 export default function EditListingScreen() {
@@ -212,20 +213,36 @@ function Editor({ listing, amenityIds, onChange }: {
   );
 }
 
-/** Photos already stored on the listing: remove one, or add more up to the limit (FR10). */
+/** Photos already stored on the listing: rearrange them, pick the cover, remove one, or add more up to the limit (FR10). */
 function StoredPhotos({ listing, disabled, onChange, notify }: {
   listing: ManagedListing; disabled: boolean; onChange: (listing: ManagedListing) => void; notify: (message: string) => void;
 }) {
   const [uploading, setUploading] = useState<{ index: number; total: number } | null>(null);
+  const [moving, setMoving] = useState(false);
   const photos = [...listing.photos].sort((a, b) => a.sort_order - b.sort_order);
   const room = PHOTO_MAX - photos.length;
   // A published listing keeps at least one photo (FR9).
   const lastOne = listing.status === 'published' && photos.length <= 1;
 
+  const move = async (from: number, to: number) => {
+    setMoving(true);
+    try {
+      onChange(await listings.reorderPhotos(listing.id, movePhoto(photos, from, to).map((photo) => photo.id)));
+      markListingsChanged();
+      notify(to === 0 ? 'Cover photo changed' : 'Photo moved');
+    } catch (error) {
+      notify(`Couldn’t move the photo. ${backendError(error).error.message}`);
+    } finally {
+      setMoving(false);
+    }
+  };
+
   const remove = async (photo: Photo) => {
     try {
       await media.remove(listing.id, photo.id);
-      onChange({ ...listing, photos: listing.photos.filter((p) => p.id !== photo.id) });
+      // The server closes the gap, so the photos after it move up one place.
+      onChange({ ...listing, photos: photos.filter((p) => p.id !== photo.id).map((p, index) => ({ ...p, sort_order: index })) });
+      markListingsChanged();
       notify('Photo removed');
     } catch (error) {
       notify(`Couldn’t remove the photo. ${backendError(error).error.message}`);
@@ -258,7 +275,9 @@ function StoredPhotos({ listing, disabled, onChange, notify }: {
     <View style={styles.group}>
       <View style={styles.grid}>
         {photos.map((photo, index) => (
-          <StoredPhoto key={photo.id} photo={photo} index={index} disabled={disabled || lastOne || uploading !== null} onRemove={() => void remove(photo)} />
+          <StoredPhoto key={photo.id} photo={photo} index={index} count={photos.length} disabled={disabled || uploading !== null || moving}
+            removable={!lastOne} onRemove={() => void remove(photo)}
+            onMove={listing.status === 'archived' || photos.length < 2 ? undefined : (to) => void move(index, to)} />
         ))}
         {room > 0 && !disabled ? <AddTile onPress={() => void add()} busy={uploading} /> : null}
       </View>
@@ -267,7 +286,11 @@ function StoredPhotos({ listing, disabled, onChange, notify }: {
   );
 }
 
-function StoredPhoto({ photo, index, disabled, onRemove }: { photo: Photo; index: number; disabled: boolean; onRemove: () => void }) {
+function StoredPhoto({ photo, index, count, disabled, removable, onRemove, onMove }: {
+  photo: Photo; index: number; count: number; disabled: boolean; removable: boolean; onRemove: () => void;
+  /** Left out when the photos can't be rearranged. */
+  onMove?: (to: number) => void;
+}) {
   const theme = useTheme();
   const { url } = usePhotoUrl(photo.id);
   return (
@@ -276,12 +299,13 @@ function StoredPhoto({ photo, index, disabled, onRemove }: { photo: Photo; index
         {url ? <Image source={{ uri: url, cacheKey: `listing-photo-${photo.id}` }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150}
           accessibilityLabel={`Photo ${index + 1}${index === 0 ? ', cover' : ''}`} /> : null}
         {index === 0 ? <View style={styles.cover}><ThemedText type="caption" style={styles.coverText}>Cover</ThemedText></View> : null}
-        {!disabled ? (
+        {!disabled && removable ? (
           <View style={styles.remove}>
             <IconButton icon="close" label={`Remove photo ${index + 1}`} tone="overlay" size={28} onPress={onRemove} />
           </View>
         ) : null}
       </View>
+      {onMove ? <PhotoMoves index={index} count={count} disabled={disabled} onMove={onMove} /> : null}
     </View>
   );
 }
@@ -315,7 +339,7 @@ const styles = StyleSheet.create({
   section: { gap: Spacing.three },
   group: { gap: Spacing.two },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  cell: { width: '31%', flexGrow: 1, maxWidth: 160 },
+  cell: { width: '31%', flexGrow: 1, maxWidth: 160, gap: Spacing.one },
   tile: { aspectRatio: 1, borderRadius: Radius.md, borderWidth: 1, overflow: 'hidden' },
   add: { borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: Spacing.one },
   cover: { position: 'absolute', left: 6, bottom: 6, backgroundColor: 'rgba(14,17,22,0.7)', borderRadius: 4, paddingHorizontal: 6 },

@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { IconButton } from '@/components/form';
@@ -8,6 +9,7 @@ import { Icon } from '@/components/ui/icon';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { PHOTO_MAX, photoProblem, type PickedPhoto } from '@/services/listing-form';
+import { movePhoto } from '@/services/photo-order';
 
 let counter = 0;
 
@@ -56,11 +58,7 @@ export function PhotoPicker({ photos, onChange, error, status, disabled, max = P
   const room = max - photos.length;
 
   const pick = async () => onChange([...photos, ...await pickPhotos(room)]);
-  const move = (index: number, by: -1 | 1) => {
-    const next = [...photos];
-    [next[index], next[index + by]] = [next[index + by], next[index]];
-    onChange(next);
-  };
+  const move = (from: number, to: number) => onChange(movePhoto(photos, from, to));
 
   return (
     <View style={styles.group}>
@@ -82,13 +80,8 @@ export function PhotoPicker({ photos, onChange, error, status, disabled, max = P
                     onPress={() => onChange(photos.filter((p) => p.key !== photo.key))} />
                 </View>
               </View>
-              <View style={styles.moves}>
-                <IconButton icon="back" label={`Move photo ${index + 1} earlier`} size={32} tone="plain" disabled={disabled || index === 0}
-                  onPress={() => move(index, -1)} />
-                {stored ? <Icon name="success" size={16} color="success" /> : null}
-                <IconButton icon="forward" label={`Move photo ${index + 1} later`} size={32} tone="plain" disabled={disabled || index === photos.length - 1}
-                  onPress={() => move(index, 1)} />
-              </View>
+              <PhotoMoves index={index} count={photos.length} disabled={disabled} onMove={(to) => move(index, to)}
+                status={stored ? <Icon name="success" size={16} color="success" /> : null} />
               {problem ? <ThemedText type="caption" themeColor="danger" numberOfLines={3}>{problem}</ThemedText> : null}
             </View>
           );
@@ -109,7 +102,35 @@ export function PhotoPicker({ photos, onChange, error, status, disabled, max = P
   );
 }
 
+/**
+ * Arrows to move a photo one place, and "Make cover" to move it to the front (FR9, FR10). Shared by the
+ * new-listing picker and the edit screen's stored photos.
+ */
+export function PhotoMoves({ index, count, disabled, onMove, status }: {
+  index: number; count: number; disabled?: boolean; onMove: (to: number) => void; status?: ReactNode;
+}) {
+  return (
+    <View style={styles.controls}>
+      <View style={styles.moves}>
+        <IconButton icon="back" label={`Move photo ${index + 1} earlier`} size={32} tone="plain" disabled={disabled || index === 0}
+          onPress={() => onMove(index - 1)} />
+        {status}
+        <IconButton icon="forward" label={`Move photo ${index + 1} later`} size={32} tone="plain" disabled={disabled || index === count - 1}
+          onPress={() => onMove(index + 1)} />
+      </View>
+      {index > 0 ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={`Make photo ${index + 1} the cover`} disabled={disabled}
+          onPress={() => onMove(0)} style={({ pressed }) => [styles.makeCover, (pressed || disabled) && styles.pressed]}>
+          <ThemedText type="caption" themeColor="primary" style={styles.bold}>Make cover</ThemedText>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  controls: { gap: 0 },
+  makeCover: { minHeight: 32, alignItems: 'center', justifyContent: 'center' },
   group: { gap: Spacing.two },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   cell: { width: '31%', flexGrow: 1, maxWidth: 160, gap: Spacing.one },

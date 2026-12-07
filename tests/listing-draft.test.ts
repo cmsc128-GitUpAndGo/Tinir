@@ -37,7 +37,7 @@ describe('saving a draft: form rules (FR9/FR10)', () => {
     expect(validateDraft({ ...minimal, coordinates: '10.6435, 122.2285', coordinatesConfirmed: false }).ok).toBe(true);
     const bad = validateDraft({ ...minimal, coordinates: 'near the gate' });
     expect(bad.ok).toBe(false);
-    if (!bad.ok) expect(bad.errors.coordinates).toMatch(/latitude and longitude/);
+    if (!bad.ok) expect(bad.errors.coordinates).toMatch(/Google Maps link/);
   });
 
   it('keeps a visible price honest, because the database refuses one with no amount', () => {

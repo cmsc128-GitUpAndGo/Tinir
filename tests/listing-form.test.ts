@@ -92,7 +92,7 @@ describe('photo rules', () => {
   });
 
   it('rejects other types and oversized files', () => {
-    expect(photoProblem({ type: 'image/heic', size: 10 })).toMatch(/JPEG/);
+    expect(photoProblem({ type: 'image/heic', size: 10 })).toMatch(/JPG, PNG, or WebP/);
     expect(photoProblem({ type: 'image/png', size: 5 * 1024 * 1024 + 1 })).toMatch(/5 MB/);
   });
 });

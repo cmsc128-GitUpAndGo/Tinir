@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ManagedListing, Page, PageRequest } from '../src/services/contracts';
-import { findOwnListing, manageSummary, statusCounts } from '../src/services/owner-listings';
+import { findOwnListing, listingTabs, manageSummary } from '../src/services/owner-listings';
 
 const listing = (overrides: Partial<ManagedListing> = {}): ManagedListing => ({
   id: 'a', title: 'Room', property_type: 'room', area: 'Sapa', price_visible: true, price_amount: 270000, price_period: 'semester',
@@ -10,11 +10,15 @@ const listing = (overrides: Partial<ManagedListing> = {}): ManagedListing => ({
   last_confirmed_at: null, owner_id: 'o', status: 'published', ...overrides,
 });
 
-describe('statusCounts (FR10)', () => {
-  it('counts loaded listings by status', () => {
-    expect(statusCounts([listing(), listing({ status: 'draft' }), listing(), listing({ status: 'archived' })]))
-      .toEqual({ published: 2, draft: 1, archived: 1 });
-    expect(statusCounts([])).toEqual({ published: 0, draft: 0, archived: 0 });
+describe('listingTabs (FR10)', () => {
+  it('splits listings into published and unpublished, drafts before ones taken down', () => {
+    const tabs = listingTabs([
+      listing({ id: 'p1' }), listing({ id: 'x1', status: 'archived' }), listing({ id: 'd1', status: 'draft' }), listing({ id: 'p2' }),
+      listing({ id: 'd2', status: 'draft' }),
+    ]);
+    expect(tabs.published.map((item) => item.id)).toEqual(['p1', 'p2']);
+    expect(tabs.unpublished.map((item) => item.id)).toEqual(['d1', 'd2', 'x1']);
+    expect(listingTabs([])).toEqual({ published: [], unpublished: [] });
   });
 });
 
@@ -29,9 +33,9 @@ describe('manageSummary (FR10)', () => {
     expect(manageSummary(listing({ available_slots: 3 }))).toBe('₱2,700 / sem · 3 slots open');
     expect(manageSummary(listing({ availability_status: 'full', available_slots: 3 }))).toBe('₱2,700 / sem · Full');
   });
-  it('names drafts and archived listings', () => {
+  it('names drafts and listings taken down', () => {
     expect(manageSummary(listing({ status: 'draft' }))).toMatch(/^Draft · edited /);
-    expect(manageSummary(listing({ status: 'archived' }))).toBe('Archived · ₱2,700 / sem');
+    expect(manageSummary(listing({ status: 'archived' }))).toBe('Taken down · ₱2,700 / sem');
   });
 });
 

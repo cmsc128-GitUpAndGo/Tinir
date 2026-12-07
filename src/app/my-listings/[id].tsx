@@ -106,7 +106,7 @@ function Editor({ listing, amenityIds, onChange }: {
   const save = async (kind: 'save' | 'publish'): Promise<boolean> => {
     setError(null);
     const checked = draft && kind === 'save' ? validateDraft(form, { existingPhotos: listing.photos.length }) : validateListingDetails(form);
-    if (!checked.ok) { setErrors(checked.errors); setError('Check the highlighted fields.'); return false; }
+    if (!checked.ok) { setErrors(checked.errors); setError('Some details need fixing. They’re marked below.'); return false; }
     try {
       onChange(await listings.update(listing.id, checked.input));
       markListingsChanged();
@@ -157,7 +157,7 @@ function Editor({ listing, amenityIds, onChange }: {
         width={FormWidth}
         header={<AppHeader title="Edit listing" back={() => goBack('/my-listings')} backLabel="Back to my listings"
           right={listing.status === 'published' ? (
-            <IconButton icon="view" tone="plain" label="View the public listing" onPress={() => router.push(`/listing/${listing.id}`)} />
+            <IconButton icon="view" tone="plain" label="See it as students do" onPress={() => router.push(`/listing/${listing.id}`)} />
           ) : undefined} />}
         footer={archived ? undefined : (
           <ActionBar>
@@ -172,10 +172,10 @@ function Editor({ listing, amenityIds, onChange }: {
           </ActionBar>
         )}>
         <View style={styles.summary}>
-          <Tag label={listing.status === 'published' ? 'Published' : draft ? 'Draft' : 'Archived'} tone={listing.status === 'published' ? 'success' : 'neutral'} />
+          <Tag label={listing.status === 'published' ? 'Published' : draft ? 'Draft' : 'Taken down'} tone={listing.status === 'published' ? 'success' : 'neutral'} />
           <ThemedText type="title" accessibilityRole="header">{listing.title}</ThemedText>
         </View>
-        {archived ? <Notice tone="info">This listing is archived. Students can’t see it, and it can’t be edited or published again.</Notice> : null}
+        {archived ? <Notice tone="info">This listing was taken down. Students can’t see it, and it can’t be changed or put back up.</Notice> : null}
         {error ? <Notice tone="error">{error}</Notice> : null}
 
         <Section title="Price and availability"><PriceFields {...fieldProps} /></Section>
@@ -188,24 +188,24 @@ function Editor({ listing, amenityIds, onChange }: {
         {!archived ? (
           <Section title="Take it down">
             <ThemedText type="small" themeColor="textSecondary">
-              Archiving removes the listing for good. To pause inquiries for a while, set it to Full instead.
+              This removes the listing for good. If it’s only full for now, turn off “Open for new tenants” instead.
             </ThemedText>
-            <Button variant="danger" icon="archive" label="Archive listing" disabled={Boolean(busy)} onPress={() => setArchiving(true)} />
+            <Button variant="danger" icon="archive" label="Take down listing" disabled={Boolean(busy)} onPress={() => setArchiving(true)} />
           </Section>
         ) : null}
       </Screen>
       {toast}
 
-      <Sheet visible={archiving} title={`Archive “${listing.title}”?`} onClose={() => setArchiving(false)} busy={busy === 'archive'}
+      <Sheet visible={archiving} title={`Take down “${listing.title}”?`} onClose={() => setArchiving(false)} busy={busy === 'archive'}
         footer={(
           <>
             <View style={styles.flex}><Button variant="secondary" label="Cancel" disabled={busy === 'archive'} onPress={() => setArchiving(false)} /></View>
-            <View style={styles.flex}><Button variant="dangerSolid" label="Archive listing" busy={busy === 'archive'} onPress={() => void archive()} /></View>
+            <View style={styles.flex}><Button variant="dangerSolid" label="Take down listing" busy={busy === 'archive'} onPress={() => void archive()} /></View>
           </>
         )}>
         <ThemedText>
-          Students won’t see it in Browse or Saved anymore. Its inquiries stay in your list. Archived listings can’t be
-          edited or published again.
+          Students won’t see it anymore, even if they saved it. Messages about it stay in your inquiries. Once it’s taken
+          down, it can’t be changed or put back up.
         </ThemedText>
       </Sheet>
     </View>
@@ -235,7 +235,7 @@ function StoredPhotos({ listing, disabled, onChange, notify }: {
   const add = async () => {
     const picked = await pickPhotos(room);
     const usable = picked.filter((photo) => !photoProblem(photo));
-    if (usable.length < picked.length) notify('Some photos were skipped. Use JPEG, PNG, or WebP under 5 MB.');
+    if (usable.length < picked.length) notify('Some photos were skipped. Use JPG, PNG, or WebP pictures under 5 MB.');
     const added: Photo[] = [];
     for (const [index, photo] of usable.entries()) {
       setUploading({ index: index + 1, total: usable.length });

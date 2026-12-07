@@ -175,7 +175,7 @@ function NewListing() {
         </ActionBar>
       )}>
       <ThemedText type="title" accessibilityRole="header">{LISTING_STEPS[step].title}</ThemedText>
-      {Object.values(errors).some(Boolean) ? <Notice tone="error">Check the highlighted fields.</Notice> : null}
+      {Object.values(errors).some(Boolean) ? <Notice tone="error">Some details need fixing. They’re marked below.</Notice> : null}
       {draftError ? <Notice tone="error">{`Couldn’t save the draft. ${draftError}`}</Notice> : null}
       {step === 0 && <BasicsFields {...fieldProps} />}
       {step === 1 && <LocationFields {...fieldProps} />}
@@ -232,7 +232,7 @@ function Publishing({ step, total }: { step: PublishStep; total: number }) {
   const at = order.indexOf(step.step);
   const rows = [
     { label: 'Save the draft', done: at > 0, active: at === 0 },
-    { label: step.step === 'uploading' ? `Upload photos, ${step.index} of ${step.total}` : `Upload ${total} ${total === 1 ? 'photo' : 'photos'}`, done: at > 1, active: at === 1 },
+    { label: step.step === 'uploading' ? `Adding photos, ${step.index} of ${step.total}` : `Add ${total} ${total === 1 ? 'photo' : 'photos'}`, done: at > 1, active: at === 1 },
     { label: 'Publish', done: false, active: at === 2 },
   ];
   return (
@@ -270,7 +270,7 @@ function DraftSaved({ title, onKeepEditing }: { title: string; onKeepEditing: ()
   return (
     <Screen pageTitle="Draft saved" width={FormWidth} header={<AppHeader title="New listing" />}>
       <EmptyState icon="check" tone="success" title="Draft saved"
-        body={`“${title}” is under Drafts in My listings. Only you can see it until you publish it.`}>
+        body={`“${title}” is under Unpublished in My listings. Only you can see it until you publish it.`}>
         <Button label="Back to my listings" onPress={() => router.dismissTo('/my-listings')} />
         <Button variant="secondary" label="Keep editing" onPress={onKeepEditing} />
       </EmptyState>

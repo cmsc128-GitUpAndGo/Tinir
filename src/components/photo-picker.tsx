@@ -65,7 +65,7 @@ export function PhotoPicker({ photos, onChange, error, status, disabled, max = P
   return (
     <View style={styles.group}>
       <ThemedText type="caption" themeColor="textSecondary">
-        Up to {PHOTO_MAX} JPEG, PNG, or WebP photos, 5 MB each. The first is the cover. Location data is removed when uploaded.
+        Add up to {PHOTO_MAX} photos, 5 MB each. The first one is the cover students see. We remove location info from your photos.
       </ThemedText>
       <View style={styles.grid}>
         {photos.map((photo, index) => {

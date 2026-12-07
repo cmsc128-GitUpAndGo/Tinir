@@ -98,7 +98,7 @@ export function parseLocation(text: string): { latitude: number; longitude: numb
 
 /** Why a picked file can't be uploaded, or null when it meets the upload rules. */
 export function photoProblem(photo: Pick<PickedPhoto, 'type' | 'size'>): string | null {
-  if (!(PHOTO_TYPES as readonly string[]).includes(photo.type)) return 'Use a JPEG, PNG, or WebP photo.';
+  if (!(PHOTO_TYPES as readonly string[]).includes(photo.type)) return 'This file can’t be used. Choose a JPG, PNG, or WebP picture.';
   if (photo.size !== null && photo.size > PHOTO_MAX_BYTES) return 'This photo is over 5 MB. Choose a smaller one.';
   return null;
 }
@@ -156,7 +156,7 @@ function check(form: ListingForm, { draft, photos, existingPhotos = 0 }: CheckOp
   const point = parseLocation(form.coordinates);
   if (!form.coordinates.trim()) {
     if (!draft) errors.coordinates = 'Add the pin so students can find the place.';
-  } else if (!point) errors.coordinates = 'Enter latitude and longitude, like 10.643500, 122.228500, or paste a full map link.';
+  } else if (!point) errors.coordinates = 'We couldn’t find a pin in that. Paste the full Google Maps link, or use your current location.';
   else if (!draft && !form.coordinatesConfirmed) errors.coordinatesConfirmed = 'Check the pin on the map, then confirm it.';
 
   // A hidden price may be left blank. An entered amount is kept for the owner only (FR6, FR9).

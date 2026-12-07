@@ -62,7 +62,7 @@ export function usePagedFeed<T extends { id: string }>(
       if (id !== request.current) return;
       const message = isBackendConfigured()
         ? backendError(error).error.message
-        : 'This list is unavailable because the app is not connected to the backend.';
+        : 'Couldn’t load the list right now. Try again later.';
       dispatch({ type: 'fail', message });
     } finally {
       if (id === request.current) inFlight.current = null;

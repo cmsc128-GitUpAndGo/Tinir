@@ -72,6 +72,7 @@ function createApi(overrides: Partial<PublishApi> = {}) {
     update: vi.fn(async () => { log.push('update'); return managed({ id: 'draft-1' }); }),
     upload: vi.fn(async (_id: string, p: PickedPhoto) => { log.push(`upload ${p.key}`); return { id: `stored-${p.key}` }; }),
     removePhoto: vi.fn(async (_id: string, id: string) => { log.push(`remove ${id}`); return { removed: true }; }),
+    reorderPhotos: vi.fn(async () => { log.push('reorder'); return managed({ id: 'draft-1' }); }),
     ...overrides,
   };
   return { api, log };
@@ -102,7 +103,7 @@ describe('saving a draft: the create flow (FR9)', () => {
     const second = await saveDraft(input, [photo('a'), photo('b')], first.progress, api);
     expect(second.status).toBe('saved');
     expect(api.create).toHaveBeenCalledTimes(1);
-    expect(log).toEqual(['update', 'upload b']);
+    expect(log).toEqual(['update', 'upload b', 'reorder']);
   });
 
   it('removes a photo the owner dropped before saving again', async () => {
@@ -128,7 +129,7 @@ describe('saving a draft: the create flow (FR9)', () => {
     const second = await saveDraft(input, [photo('a'), photo('b')], first.progress, api);
     expect(second.status).toBe('saved');
     expect(api.create).toHaveBeenCalledTimes(1);
-    expect(log).toEqual(['update', 'upload b']);
+    expect(log).toEqual(['update', 'upload b', 'reorder']);
   });
 
   it('reports a failed save with the server message and no draft id', async () => {

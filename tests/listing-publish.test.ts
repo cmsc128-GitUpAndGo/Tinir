@@ -14,6 +14,7 @@ function api(overrides: Partial<PublishApi> = {}) {
     update: vi.fn(async () => listing('draft')),
     upload: vi.fn(async (_id: string, p: PickedPhoto) => ({ id: `stored-${p.key}` })),
     removePhoto: vi.fn(async () => ({ removed: true })),
+    reorderPhotos: vi.fn(async () => listing('draft')),
     publish: vi.fn(async () => listing('published')),
     ...overrides,
   } satisfies PublishApi;
@@ -58,7 +59,29 @@ describe('publishing a new listing (FR9)', () => {
     expect(calls.update).toHaveBeenCalledWith('draft-1', input);
     expect(calls.removePhoto).toHaveBeenCalledWith('draft-1', 'stored-gone');
     expect(vi.mocked(calls.upload).mock.calls.map(([, p]) => p.key)).toEqual(['b']);
+    expect(calls.reorderPhotos).toHaveBeenCalledWith('draft-1', ['stored-a', 'stored-b']);
     expect(result).toMatchObject({ status: 'published', progress: { uploaded: { a: 'stored-a', b: 'stored-b' } } });
+  });
+
+  it('keeps the order the owner picked on a retry, after photos were rearranged', async () => {
+    const calls = api();
+    const previous = { draftId: 'draft-1', uploaded: { a: 'stored-a', b: 'stored-b' } };
+    await publishListing(input, [photo('c'), photo('b'), photo('a')], previous, calls);
+    expect(calls.reorderPhotos).toHaveBeenCalledWith('draft-1', ['stored-c', 'stored-b', 'stored-a']);
+    expect(vi.mocked(calls.reorderPhotos).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(calls.publish).mock.invocationCallOrder[0]);
+  });
+
+  it('skips the extra order call on a first attempt, where photos upload in order', async () => {
+    const calls = api();
+    await publishListing(input, [photo('a'), photo('b')], initialProgress, calls);
+    expect(calls.reorderPhotos).not.toHaveBeenCalled();
+  });
+
+  it('does not publish when the photo order cannot be saved', async () => {
+    const calls = api({ reorderPhotos: vi.fn(async () => { throw new BackendError('INVALID_INPUT', 'Include each photo once and try again.'); }) });
+    const result = await publishListing(input, [photo('b'), photo('a')], { draftId: 'draft-1', uploaded: { a: 'stored-a', b: 'stored-b' } }, calls);
+    expect(result).toMatchObject({ status: 'failed', stage: 'photos', message: 'The photo order couldn’t be saved. Include each photo once and try again.' });
+    expect(calls.publish).not.toHaveBeenCalled();
   });
 
   it('keeps nothing when the draft cannot be saved', async () => {

@@ -41,6 +41,8 @@ npm run backend:stop
 
 `backend:reset` **recreates Tinir’s local database**. Use it only when local data can be replaced. It never targets the other projects or a linked cloud database.
 
+A reset also deletes every local Auth account. Sign out on each device or browser, then register and verify again; the old session is rejected. A reset does not prepare the media function’s generated files (see [Troubleshooting photo uploads](#troubleshooting-photo-uploads)).
+
 ```bash
 npm run backend:reset
 npm run backend:types
@@ -54,6 +56,35 @@ npm run typecheck
 Integration tests refuse a target outside the Tinir local API port and create/remove their own synthetic users, listings, and reference points. Do not run them against a shared/production project. They exercise real RPC/Auth/Storage/media endpoints, not frontend screens. No real campus coordinates or semester dates are seeded.
 
 `npm run backend:functions` prepares the assets and serves the media function separately with hot reload. The usual `backend:start` already starts Edge Runtime. If changing import maps or the WASM dependency while it is running, restart Tinir’s Edge Runtime or restart the local stack.
+
+### Troubleshooting photo uploads
+
+Photo uploads go through the `media` Edge Function, which needs two generated files. Git ignores `supabase/functions/media/magick.wasm` and `supabase/functions/media/vendor/`. Only `scripts/backend/media-assets.mjs` creates them, and it runs as part of `npm run backend:start` and `npm run backend:functions`. Running `supabase start`, `supabase db reset`, or `npm run backend:reset` on its own does not create these files. After a fresh clone, or after `npm ci` updates `@supabase/supabase-js` or `@imagemagick/magick-wasm`, start the stack through the npm script:
+
+```bash
+npm run backend:stop
+npm run backend:start
+```
+
+For every 500 and 503, the app shows the same message: “Something went wrong. Check your internet connection and try again.” That message also appears when the device cannot reach the API at all. To find where an upload failed, read the response body in the browser’s network panel (web), or the Edge Runtime log:
+
+| Status and `error.message` | Where it failed |
+|---|---|
+| 401 “Please log in.” | The app has no valid session, for example one from before a reset. Sign out, then register and verify again. |
+| 403 | The account is not a verified owner. |
+| 500 “The photo operation failed.” or “The photo could not be stored.” | A database RPC or the Storage write failed. |
+| 503 “Authentication is temporarily unavailable.” | The function could not reach Auth inside the local stack. |
+| 503 “The photo service is temporarily unavailable. Try again.” | An unexpected error inside the function. During an upload this usually means `magick.wasm` failed to load. The function remembers a failed load until Edge Runtime restarts, so every later upload fails too. Existing photos still display, because reading them does not load the WASM. |
+| 503 or 5xx without an `error.code` | Edge Runtime is not running or failed before the function answered. Run `docker ps -a --filter name=supabase_edge_runtime_tinir`. If the container shows `Exited`, for example `Exited (255)`, restart the whole stack with `npm run backend:stop` and then `npm run backend:start`. If it exits again, `docker logs supabase_edge_runtime_tinir` shows why. |
+| No response | The device cannot reach `EXPO_PUBLIC_SUPABASE_URL`. Use `10.0.2.2` or the LAN address as described above, then restart Expo. |
+
+Watch the log while retrying an upload:
+
+```bash
+docker logs -f supabase_edge_runtime_tinir
+```
+
+Restarting the stack with `npm run backend:stop` and then `npm run backend:start` regenerates the function files and clears a remembered WASM failure.
 
 ### Coexisting with the other local projects
 

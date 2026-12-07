@@ -3,11 +3,15 @@ import { formatDate, formatPeso } from './listing-format';
 
 export type ListingStatus = ManagedListing['status'];
 
-/** How many of the loaded listings are in each status, for the status tabs on My listings. */
-export function statusCounts(items: Pick<ManagedListing, 'status'>[]): Record<ListingStatus, number> {
-  const counts: Record<ListingStatus, number> = { published: 0, draft: 0, archived: 0 };
-  for (const item of items) counts[item.status] += 1;
-  return counts;
+/**
+ * The two tabs on My listings: what students can see, and everything else. Unpublished lists drafts first,
+ * then listings taken down, each keeping the server's order.
+ */
+export function listingTabs<T extends Pick<ManagedListing, 'status'>>(items: T[]): { published: T[]; unpublished: T[] } {
+  return {
+    published: items.filter((item) => item.status === 'published'),
+    unpublished: [...items.filter((item) => item.status === 'draft'), ...items.filter((item) => item.status === 'archived')],
+  };
 }
 
 /** The one-line summary under a listing on My listings, e.g. "₱2,700 / semester · 2 slots open". */
@@ -16,7 +20,7 @@ export function manageSummary(listing: Pick<ManagedListing, 'status' | 'price_vi
     ? `${formatPeso(listing.price_amount)} / ${listing.price_period === 'semester' ? 'sem' : 'mo'}${listing.price_visible ? '' : ' (hidden)'}`
     : 'No price';
   if (listing.status === 'draft') return `Draft · edited ${formatDate(listing.updated_at)}`;
-  if (listing.status === 'archived') return `Archived · ${price}`;
+  if (listing.status === 'archived') return `Taken down · ${price}`;
   if (listing.availability_status === 'full') return `${price} · Full`;
   const slots = listing.available_slots;
   return typeof slots === 'number' && slots > 0 ? `${price} · ${slots} ${slots === 1 ? 'slot' : 'slots'} open` : price;

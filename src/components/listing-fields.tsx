@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { FilterChip } from '@/components/filter-chip';
-import { Button, Checkbox, Choice, Segmented, TextField } from '@/components/form';
+import { Button, Checkbox, Choice, Segmented, TextField, ToggleRow } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { Icon } from '@/components/ui/icon';
 import { Spacing } from '@/constants/theme';
@@ -72,13 +72,13 @@ export function LocationFields({ form, errors, set, busy }: FieldsProps) {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        setLocateError('Location access is off. Paste the coordinates or a map link instead.');
+        setLocateError('Location access is off. Paste a Google Maps link instead.');
         return;
       }
       const position = await Location.getCurrentPositionAsync({});
       set('coordinates', formatCoordinates(position.coords));
     } catch {
-      setLocateError('Couldn’t get your location. Paste the coordinates or a map link instead.');
+      setLocateError('Couldn’t get your location. Paste a Google Maps link instead.');
     } finally {
       setLocating(false);
     }
@@ -92,15 +92,15 @@ export function LocationFields({ form, errors, set, busy }: FieldsProps) {
         hint="A general area, e.g. Sapa, Miagao." maxLength={LIMITS.area} editable={!busy} />
       <View style={styles.group}>
         <TextField label="Map pin" value={form.coordinates} onChangeText={(v) => set('coordinates', v)} error={errors.coordinates}
-          hint="Paste a Google Maps link, or the latitude and longitude, e.g. 10.643500, 122.228500."
-          placeholder="Map link or coordinates" autoCapitalize="none" autoCorrect={false} editable={!busy} />
+          hint="Open the place in Google Maps, tap Share, and paste the link here."
+          placeholder="Google Maps link" autoCapitalize="none" autoCorrect={false} editable={!busy} />
         <Button variant="secondary" icon="locate" label="Use my current location" busy={locating} disabled={busy}
           accessibilityHint="Use this when you are at the place" onPress={() => void locate()} />
         {locateError ? <ThemedText type="caption" themeColor="danger" accessibilityLiveRegion="polite">{locateError}</ThemedText> : null}
       </View>
       {point && map ? (
         <View style={styles.group}>
-          <ThemedText type="caption" themeColor="textSecondary">{`Pin: ${formatCoordinates(point)}`}</ThemedText>
+          <ThemedText type="caption" themeColor="textSecondary">Pin added.</ThemedText>
           <Pressable accessibilityRole="link" accessibilityHint="Opens the pin on a map" onPress={() => void openExternal(map)}
             style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
             <Icon name="map" size={16} color="primary" />
@@ -130,8 +130,9 @@ export function PriceFields({ form, errors, set, busy }: FieldsProps) {
         placeholder="e.g. 2,500" keyboardType="decimal-pad" editable={!busy} />
       <Segmented label="Price period" value={form.pricePeriod} disabled={busy} onChange={(v) => set('pricePeriod', v)}
         options={[{ value: 'monthly', label: 'Per month' }, { value: 'semester', label: 'Per semester' }]} />
-      <Segmented label="Availability" value={form.availability} disabled={busy} onChange={(v) => set('availability', v)}
-        options={[{ value: 'available', label: 'Available' }, { value: 'full', label: 'Full' }]} />
+      <ToggleRow label="Open for new tenants" disabled={busy}
+        description={form.availability === 'available' ? 'Students can see there’s space.' : 'Shown as full. Turn this on when space opens up.'}
+        value={form.availability === 'available'} onChange={(open) => set('availability', open ? 'available' : 'full')} />
       <TextField label="Open slots" value={form.slots} onChangeText={(v) => set('slots', v)} error={errors.slots} optional
         keyboardType="number-pad" maxLength={3} editable={!busy} />
     </>

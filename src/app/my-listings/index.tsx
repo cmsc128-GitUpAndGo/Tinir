@@ -3,7 +3,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
-import { Button, Notice, Segmented } from '@/components/form';
+import { Button, Notice, Tabs } from '@/components/form';
 import { PagedList } from '@/components/paged-list';
 import { RoleGate } from '@/components/role-gate';
 import { ScreenTitle } from '@/components/screen';
@@ -19,25 +19,30 @@ import { listings, reminders } from '@/services/backend';
 import type { ManagedListing } from '@/services/contracts';
 import { backendError } from '@/services/errors';
 import { markListingsChanged } from '@/services/listing-changes';
-import { manageSummary, statusCounts, type ListingStatus } from '@/services/owner-listings';
+import { listingTabs, manageSummary } from '@/services/owner-listings';
 
 /** Owner-only (FR5). The server returns only listings the caller owns, including drafts and archived ones. */
 export default function MyListingsScreen() {
   return <RoleGate area="my-listings">{(profile) => <OwnListings key={profile.id} />}</RoleGate>;
 }
 
-const EMPTY: Record<ListingStatus, { title: string; body: string }> = {
-  published: { title: 'Add your first place', body: 'It takes about five minutes: the basics, where it is, the price, and a few photos.' },
-  draft: { title: 'No drafts', body: 'A listing you start but don’t publish waits here.' },
-  archived: { title: 'Nothing archived', body: 'Listings you take down permanently appear here.' },
+type Tab = 'published' | 'unpublished';
+
+const EMPTY: Record<Tab | 'none', { title: string; body: string }> = {
+  none: { title: 'Add your first place', body: 'It takes about five minutes: the basics, where it is, the price, and a few photos.' },
+  published: { title: 'Nothing published yet', body: 'Finish a draft or add a new place so students can find it.' },
+  unpublished: { title: 'Nothing here', body: 'Places you save to finish later, or take down, wait here.' },
 };
 
-/** FR10: the owner's listings by status, each with its availability switch. Tapping a row opens it to edit. */
+/**
+ * FR10: the owner's listings in two tabs. Published ones carry their open/full switch; Unpublished holds drafts
+ * first, then listings taken down. Tapping a row opens it to edit.
+ */
 function OwnListings() {
   const feed = usePagedFeed(listings.own);
   const chrome = useChromeInsets();
   const { toast, show } = useToast(chrome.bottom);
-  const [status, setStatus] = useState<ListingStatus>('published');
+  const [tab, setTab] = useState<Tab>('published');
   const [changed, setChanged] = useState<Record<string, ManagedListing>>({});
   // Coming back from a form shows what was just saved. The first focus is the initial load.
   const focused = useRef(false);
@@ -48,8 +53,8 @@ function OwnListings() {
   }, [refresh]));
 
   const all = feed.items.map((item) => changed[item.id] ?? item);
-  const counts = statusCounts(all);
-  const items = all.filter((item) => item.status === status);
+  const { published, unpublished } = listingTabs(all);
+  const items = tab === 'published' ? published : unpublished;
   const none = feed.status !== 'loading' && all.length === 0;
 
   const setAvailable = async (listing: ManagedListing, available: boolean) => {
@@ -67,17 +72,17 @@ function OwnListings() {
     }
   };
 
-  const empty = none ? EMPTY.published : EMPTY[status];
+  const empty = none ? EMPTY.none : EMPTY[tab];
   return (
     <PagedList
       pageTitle="My listings"
       feed={{ ...feed, items }}
-      noun={[`${status} listing`, `${status} listings`]}
+      noun={tab === 'published' ? ['published listing', 'published listings'] : ['unpublished listing', 'unpublished listings']}
       renderItem={(item) => <ManageRow listing={item} onAvailable={(value) => void setAvailable(item, value)} />}
       empty={{
-        icon: status === 'archived' ? 'archive' : 'listings',
+        icon: 'listings',
         ...empty,
-        action: status === 'published' || none ? { label: 'New listing', onPress: () => router.push('/my-listings/new') } : undefined,
+        action: tab === 'published' || none ? { label: 'New listing', onPress: () => router.push('/my-listings/new') } : undefined,
       }}
       header={(
         <>
@@ -85,10 +90,9 @@ function OwnListings() {
             action={<Button compact icon="add" label="New" accessibilityLabel="New listing" onPress={() => router.push('/my-listings/new')} />} />
           <ReminderBanner />
           {!none ? (
-            <Segmented label="Show" value={status} onChange={setStatus} options={[
-              { value: 'published', label: `Published ${counts.published}` },
-              { value: 'draft', label: `Drafts ${counts.draft}` },
-              { value: 'archived', label: 'Archived' },
+            <Tabs label="My listings" value={tab} onChange={setTab} options={[
+              { value: 'published', label: 'Published', count: published.length },
+              { value: 'unpublished', label: 'Unpublished', count: unpublished.length },
             ]} />
           ) : null}
         </>
@@ -144,7 +148,7 @@ function ManageRow({ listing, onAvailable }: { listing: ManagedListing; onAvaila
       </Pressable>
       {listing.status === 'published' ? (
         <View style={styles.toggle}>
-          <Switch value={open} onValueChange={onAvailable} accessibilityLabel={`${listing.title} is open for inquiries`}
+          <Switch value={open} onValueChange={onAvailable} accessibilityLabel={`${listing.title} is open for new tenants`}
             trackColor={{ true: theme.success, false: theme.backgroundSelected }} thumbColor="#FFFFFF" />
           <ThemedText type="caption" themeColor="textSecondary">{open ? 'Open' : 'Full'}</ThemedText>
         </View>

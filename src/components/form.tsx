@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Switch, TextInput, View, type TextInputProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Icon, type IconName } from '@/components/ui/icon';
@@ -128,6 +128,47 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
   );
 }
 
+/** Underlined tabs that switch what a list shows, such as Published / Unpublished. */
+export function Tabs<T extends string>({ label, options, value, onChange }: {
+  label: string; options: { value: T; label: string; count?: number }[]; value: T; onChange: (value: T) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={[styles.tabs, { borderBottomColor: theme.border }]}>
+      {options.map((option) => {
+        const on = option.value === value;
+        const count = typeof option.count === 'number' ? ` (${option.count})` : '';
+        return (
+          <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{ selected: on }}
+            accessibilityLabel={`${option.label}${count}`} onPress={() => onChange(option.value)}
+            style={({ pressed }) => [styles.tab, { borderBottomColor: on ? theme.primary : 'transparent' }, pressed && styles.pressed]}>
+            <ThemedText type="smallBold" themeColor={on ? 'text' : 'textSecondary'}>{option.label}{count}</ThemedText>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** An on/off setting with its label and a short explanation, such as "Open for new tenants". */
+export function ToggleRow({ label, description, value, onChange, disabled }: {
+  label: string; description?: string; value: boolean; onChange: (value: boolean) => void; disabled?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: value, disabled: Boolean(disabled) }}
+      accessibilityLabel={description ? `${label}. ${description}` : label} disabled={disabled} onPress={() => onChange(!value)}
+      style={({ pressed }) => [styles.toggleRow, { borderColor: theme.border }, pressed && styles.pressed]}>
+      <View style={styles.choiceText}>
+        <ThemedText type="smallBold">{label}</ThemedText>
+        {description ? <ThemedText type="caption" themeColor="textSecondary">{description}</ThemedText> : null}
+      </View>
+      <Switch value={value} onValueChange={onChange} disabled={disabled} importantForAccessibility="no-hide-descendants"
+        trackColor={{ true: theme.success, false: theme.backgroundSelected }} thumbColor="#FFFFFF" />
+    </Pressable>
+  );
+}
+
 /** A checkbox row with its label. */
 export function Checkbox({ label, checked, onPress, disabled, error }: {
   label: string; checked: boolean; onPress: () => void; disabled?: boolean; error?: string;
@@ -234,6 +275,9 @@ const styles = StyleSheet.create({
   radio: { width: 20, height: 20, borderRadius: 10 },
   segmented: { flexDirection: 'row', padding: 3, borderRadius: Radius.md, gap: 3 },
   segment: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.sm, borderWidth: 1, borderColor: 'transparent' },
+  tabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth },
+  tab: { flex: 1, minHeight: TouchTarget, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2 },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, padding: Spacing.three, borderRadius: Radius.lg, borderWidth: 1, minHeight: 64 },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, minHeight: TouchTarget },
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   button: {

@@ -1,33 +1,42 @@
 import { Pressable, StyleSheet } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Icon, type IconName } from '@/components/ui/icon';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-const ACCENT = '#208AEF';
-
-/** A toggle chip for search filters. `role` says whether it is one choice of several or an independent option. */
-export function FilterChip({ label, selected, onPress, role = 'checkbox' }: {
-  label: string; selected: boolean; onPress: () => void; role?: 'checkbox' | 'radio';
+/**
+ * A toggle chip. `role` says whether it is one choice of several or an independent option. With `removable`
+ * a selected chip shows a close mark and reads as "Remove …", for the active-filter row.
+ */
+export function FilterChip({ label, selected, onPress, role = 'checkbox', removable, icon, accessibilityLabel }: {
+  label: string; selected: boolean; onPress: () => void; role?: 'checkbox' | 'radio' | 'button'; removable?: boolean; icon?: IconName;
+  accessibilityLabel?: string;
 }) {
   const theme = useTheme();
   return (
     <Pressable
       accessibilityRole={role}
-      accessibilityState={{ checked: selected }}
-      accessibilityLabel={label}
+      accessibilityState={role === 'button' ? undefined : { checked: selected }}
+      accessibilityLabel={accessibilityLabel ?? (removable ? `Remove filter: ${label}` : label)}
       onPress={onPress}
+      hitSlop={{ top: 4, bottom: 4 }}
       style={({ pressed }) => [
         styles.chip,
-        { backgroundColor: selected ? theme.backgroundSelected : theme.backgroundElement, borderColor: selected ? ACCENT : 'transparent' },
+        { backgroundColor: selected ? theme.primary : theme.background, borderColor: selected ? theme.primary : theme.border },
         pressed && styles.pressed,
       ]}>
-      <ThemedText type={selected ? 'smallBold' : 'small'}>{selected ? `✓ ${label}` : label}</ThemedText>
+      {icon ? <Icon name={icon} size={16} color={selected ? 'onPrimary' : 'text'} /> : null}
+      <ThemedText type="smallBold" themeColor={selected ? 'onPrimary' : 'text'}>{label}</ThemedText>
+      {removable && selected ? <Icon name="close" size={14} color="onPrimary" /> : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  chip: { minHeight: 44, paddingHorizontal: Spacing.three, borderRadius: Spacing.four, borderWidth: 2, justifyContent: 'center' },
-  pressed: { opacity: 0.7 },
+  chip: {
+    minHeight: 36, paddingHorizontal: Spacing.three, borderRadius: Radius.pill, borderWidth: 1, flexDirection: 'row',
+    alignItems: 'center', gap: Spacing.one,
+  },
+  pressed: { opacity: 0.75 },
 });

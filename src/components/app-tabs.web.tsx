@@ -9,39 +9,42 @@ import {
 import type { Href } from 'expo-router';
 import type { ComponentRef, Ref } from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { WEB_BOTTOM_BAR_HEIGHT, WEB_TOP_BAR_FROM } from '@/hooks/use-chrome-insets';
+import { useTheme } from '@/hooks/use-theme';
 import { useWindowWidth } from '@/hooks/use-window-width';
 import { useViewer } from '@/lib/viewer-provider';
 import { visibleAreas, type Area } from '@/services/access';
 
 import { ThemedText } from './themed-text';
-import { ThemedView } from './themed-view';
+import { Icon, type IconName } from './ui/icon';
 
-/** Below this width the tab row drops the brand and splits the width evenly, so it fits 360px phones (NFR2). */
-export const COMPACT_TABS_BELOW = 600;
-
-const TABS: { area: Area; name: string; href: Href; label: string }[] = [
-  { area: 'browse', name: 'home', href: '/', label: 'Browse' },
-  { area: 'saved', name: 'saved', href: '/saved', label: 'Saved' },
-  { area: 'my-listings', name: 'my-listings', href: '/my-listings', label: 'My listings' },
-  { area: 'inquiries', name: 'inquiries', href: '/inquiries', label: 'Inquiries' },
-  { area: 'account', name: 'account', href: '/account', label: 'Account' },
+const TABS: { area: Area; name: string; href: Href; label: string; icon: IconName }[] = [
+  { area: 'browse', name: 'home', href: '/', label: 'Browse', icon: 'home' },
+  { area: 'saved', name: 'saved', href: '/saved', label: 'Saved', icon: 'saved' },
+  { area: 'my-listings', name: 'my-listings', href: '/my-listings', label: 'Listings', icon: 'listings' },
+  { area: 'inquiries', name: 'inquiries', href: '/inquiries', label: 'Inquiries', icon: 'inquiries' },
+  { area: 'account', name: 'account', href: '/account', label: 'Account', icon: 'account' },
 ];
 
+/**
+ * Web tabs. Phones get a bottom bar with icons and labels in thumb reach; wide windows get a top bar with
+ * the Tinir name (NFR2). Each role sees its own tabs (FR5).
+ * Every route stays registered so a typed URL reaches the screen, and its role gate decides what it shows.
+ */
 export default function AppTabs() {
-  // Each role sees its own tabs (FR5). Every route stays registered so a typed URL reaches the screen,
-  // whose role gate then asks a guest to log in or tells a wrong role the page is not for them.
   const shown = new Set(visibleAreas(useViewer().viewer));
-  const compact = useWindowWidth() < COMPACT_TABS_BELOW;
+  const top = useWindowWidth() >= WEB_TOP_BAR_FROM;
   return (
     <Tabs>
       <TabSlot style={{ height: '100%' }} />
       <TabList asChild>
-        <CustomTabList compact={compact}>
+        <CustomTabList top={top}>
           {TABS.map((tab) => (
             <TabTrigger key={tab.name} name={tab.name} href={tab.href} asChild>
-              <TabButton hidden={!shown.has(tab.area)} compact={compact}>{tab.label}</TabButton>
+              <TabButton hidden={!shown.has(tab.area)} top={top} icon={tab.icon}>{tab.label}</TabButton>
             </TabTrigger>
           ))}
         </CustomTabList>
@@ -54,95 +57,67 @@ export function TabButton({
   children,
   isFocused,
   hidden,
-  compact,
+  top,
+  icon,
   ref: _triggerRef,
   ...props
-}: TabTriggerSlotProps & { hidden?: boolean; compact?: boolean }) {
+}: TabTriggerSlotProps & { hidden?: boolean; top?: boolean; icon: IconName }) {
+  const theme = useTheme();
   if (hidden) return null;
+  const color = isFocused ? 'primary' : 'textSecondary';
   return (
     <Pressable
       {...props}
       ref={_triggerRef as Ref<ComponentRef<typeof Pressable>>}
-      style={({ pressed }) => [compact && styles.compactTab, pressed && styles.pressed]}>
-      <ThemedView
-        type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
-        style={[styles.tabButtonView, compact && styles.compactTabView]}>
-        <ThemedText
-          type="small"
-          themeColor={isFocused ? 'text' : 'textSecondary'}
-          style={compact && styles.compactLabel}>
-          {children}
-        </ThemedText>
-      </ThemedView>
+      style={({ pressed }) => [top ? styles.topTab : styles.bottomTab, top && isFocused && { backgroundColor: theme.backgroundSelected }, pressed && styles.pressed]}>
+      <Icon name={icon} size={top ? 18 : 22} color={top ? (isFocused ? 'text' : 'textSecondary') : color} />
+      <ThemedText type={top ? 'smallBold' : 'caption'} themeColor={top ? (isFocused ? 'text' : 'textSecondary') : color}
+        style={!top && styles.bottomLabel}>
+        {children}
+      </ThemedText>
     </Pressable>
   );
 }
 
-export function CustomTabList({ compact, ...props }: TabListProps & { compact?: boolean }) {
-  return (
-    <View {...props} style={[styles.tabListContainer, compact && styles.compactListContainer]}>
-      <ThemedView type="backgroundElement" style={[styles.innerContainer, compact && styles.compactInner]}>
-        {!compact && (
-          <ThemedText type="smallBold" style={styles.brandText}>
-            Tinir
-          </ThemedText>
-        )}
-
+export function CustomTabList({ top, ...props }: TabListProps & { top?: boolean }) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  if (!top) {
+    return (
+      <View {...props} style={[styles.bottomBar, {
+        backgroundColor: theme.background, borderTopColor: theme.border, height: WEB_BOTTOM_BAR_HEIGHT + insets.bottom, paddingBottom: insets.bottom,
+      }]}>
         {props.children}
-      </ThemedView>
+      </View>
+    );
+  }
+  return (
+    <View {...props} style={styles.topContainer}>
+      <View style={[styles.topInner, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+        <ThemedText type="section" style={styles.brand}>Tinir</ThemedText>
+        {props.children}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  tabListContainer: {
-    position: 'absolute',
-    width: '100%',
-    padding: Spacing.three,
-    justifyContent: 'center',
-    alignItems: 'center',
-    flexDirection: 'row',
+  pressed: { opacity: 0.7 },
+  bottomBar: {
+    position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth,
   },
-  innerContainer: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.five,
-    borderRadius: Spacing.five,
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexGrow: 1,
-    gap: Spacing.two,
-    maxWidth: MaxContentWidth,
+  bottomTab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 2, minHeight: 44 },
+  bottomLabel: { fontSize: 11, lineHeight: 14, fontWeight: 600 },
+  topContainer: {
+    position: 'absolute', width: '100%', padding: Spacing.three, flexDirection: 'row', justifyContent: 'center',
   },
-  brandText: {
-    marginRight: 'auto',
+  topInner: {
+    flexGrow: 1, maxWidth: MaxContentWidth, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, borderWidth: 1,
+    borderRadius: Radius.pill, paddingVertical: Spacing.one, paddingLeft: Spacing.four, paddingRight: Spacing.one,
   },
-  pressed: {
-    opacity: 0.7,
-  },
-  tabButtonView: {
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.three,
-  },
-  // Compact: equal-width tabs that may shrink, labels that wrap instead of clipping, 44px touch targets.
-  compactListContainer: {
-    padding: Spacing.two,
-  },
-  compactInner: {
-    paddingHorizontal: Spacing.one,
-    paddingVertical: Spacing.one,
-    gap: Spacing.one,
-  },
-  compactTab: {
-    flex: 1,
-    minWidth: 0,
-  },
-  compactTabView: {
-    minHeight: 44,
-    paddingHorizontal: Spacing.one,
-    justifyContent: 'center',
-  },
-  compactLabel: {
-    textAlign: 'center',
+  brand: { marginRight: 'auto' },
+  topTab: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 40, paddingHorizontal: Spacing.three,
+    borderRadius: Radius.pill,
   },
 });

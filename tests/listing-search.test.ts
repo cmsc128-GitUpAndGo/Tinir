@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeFilterCount, emptySearch, hasPriceRange, toFilters, type SearchForm } from '../src/services/listing-search';
+import { activeFilterCount, emptySearch, hasPriceRange, priceRangeLabel, toFilters, type SearchForm } from '../src/services/listing-search';
 
 const form = (patch: Partial<SearchForm>): SearchForm => ({ ...emptySearch, ...patch });
 
@@ -45,5 +45,14 @@ describe('listing search filters (FR12)', () => {
     expect(activeFilterCount(form({ q: 'Miagao' }))).toBe(0);
     expect(hasPriceRange({ min_price: 100 })).toBe(true);
     expect(hasPriceRange({ q: 'x' })).toBe(false);
+  });
+});
+
+describe('priceRangeLabel (FR12 active filter chips)', () => {
+  it('describes the range as typed', () => {
+    expect(priceRangeLabel({ minPrice: '1,500', maxPrice: '3,000' })).toBe('₱1,500–₱3,000');
+    expect(priceRangeLabel({ minPrice: ' 1500 ', maxPrice: '' })).toBe('From ₱1500');
+    expect(priceRangeLabel({ minPrice: '', maxPrice: '3000' })).toBe('Up to ₱3000');
+    expect(priceRangeLabel({ minPrice: '', maxPrice: ' ' })).toBeNull();
   });
 });

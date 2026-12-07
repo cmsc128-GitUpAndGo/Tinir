@@ -4,7 +4,7 @@ import type { Campus, Decision, Distance, Inquiry, Listing, ListingDetail, Listi
 import { backendError, BackendError } from './errors';
 
 type ReadOperation = 'listings' | 'listing' | 'amenities' | 'campuses' | 'profile' | 'owner_listings' | 'saved_listings' | 'saved_listing_status' | 'student_inquiries' | 'owner_inquiries' | 'reminders' | 'distance';
-type WriteOperation = 'create_listing' | 'update_listing' | 'publish_listing' | 'archive_listing' | 'reconfirm_listing' | 'send_inquiry' | 'update_inquiry' | 'save_listing';
+type WriteOperation = 'create_listing' | 'update_listing' | 'publish_listing' | 'archive_listing' | 'reorder_photos' | 'reconfirm_listing' | 'send_inquiry' | 'update_inquiry' | 'save_listing';
 // One transport boundary; identity and disclosure are enforced by the database, never these casts.
 async function call<T>(method: 'tinir_read' | 'tinir_write', operation: ReadOperation | WriteOperation, args: object = {}): Promise<T> {
   const { data, error } = await getSupabase().rpc(method, { operation, args: args as Json });
@@ -25,6 +25,8 @@ export const listings = {
   update: (id: string, input: Partial<ListingInput>) => call<ManagedListing>('tinir_write', 'update_listing', { ...input, id }),
   publish: (id: string) => call<ManagedListing>('tinir_write', 'publish_listing', { id }),
   archive: (id: string) => call<ManagedListing>('tinir_write', 'archive_listing', { id }),
+  /** Stores a new photo order; the first ID becomes the cover. Lists every stored photo once. */
+  reorderPhotos: (id: string, photoIds: string[]) => call<ManagedListing>('tinir_write', 'reorder_photos', { id, photo_ids: photoIds }),
   reconfirm: (id: string) => call<ManagedListing>('tinir_write', 'reconfirm_listing', { id }),
   distance: (id: string, campusId: string) => call<Distance>('tinir_read', 'distance', { id, campus_id: campusId }),
 };

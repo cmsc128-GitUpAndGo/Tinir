@@ -1,238 +1,350 @@
+import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, View, Pressable } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
-import { ExistingPhotos } from '@/components/existing-photos';
-import { Button, Notice } from '@/components/form';
-import { ListingFormFields, Section } from '@/components/listing-form-fields';
-import { StatusHeader } from '@/components/listing-status';
-import { PhotoPicker } from '@/components/photo-picker';
+import { Button, IconButton, Notice } from '@/components/form';
+import { BasicsFields, LocationFields, PriceFields } from '@/components/listing-fields';
+import { PhotoMoves, pickPhotos } from '@/components/photo-picker';
 import { RoleGate } from '@/components/role-gate';
+import { ActionBar, AppHeader, goBack, Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, Spacing } from '@/constants/theme';
+import { Icon } from '@/components/ui/icon';
+import { EmptyState, Tag } from '@/components/ui/parts';
+import { Sheet } from '@/components/ui/sheet';
+import { useToast } from '@/components/ui/toast';
+import { FormWidth, Radius, Spacing } from '@/constants/theme';
 import { useAmenities } from '@/hooks/use-amenities';
-import { useOwnListing } from '@/hooks/use-own-listing';
+import { useChromeInsets } from '@/hooks/use-chrome-insets';
+import { usePhotoUrl } from '@/hooks/use-photo-url';
+import { useTheme } from '@/hooks/use-theme';
 import { listings } from '@/services/backend';
-import type { ManagedListing } from '@/services/contracts';
-import {
-  canEdit, changedFields, formFromListing, initialEditProgress, inputFromListing, isDraft, photoPlanProblem, saveListingEdit,
-  type EditApi, type EditProgress, type EditStep,
-} from '@/services/listing-edit';
+import type { ManagedListing, Photo } from '@/services/contracts';
+import { backendError } from '@/services/errors';
 import { markListingsChanged } from '@/services/listing-changes';
-import { validateDraft, validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
+import { PHOTO_MAX, photoProblem, toListingForm, validateDraft, validateListingDetails, type ListingErrors, type ListingForm } from '@/services/listing-form';
 import { media } from '@/services/media';
+import { findOwnListing } from '@/services/owner-listings';
+import { movePhoto } from '@/services/photo-order';
 
-const api: EditApi = {
-  update: listings.update,
-  // Web hands over the browser File; native uploads stream the local file by URI.
-  upload: (id: string, photo: PickedPhoto) => media.upload(id, photo.file ?? { uri: photo.uri, name: photo.name, type: photo.type }),
-  removePhoto: media.remove,
-  publish: listings.publish,
-};
-
-const goBack = () => (router.canGoBack() ? router.back() : router.replace('/my-listings'));
-
-function stepLabel(step: EditStep): string {
-  if (step.step === 'saving') return 'Saving your changes…';
-  if (step.step === 'removing') return 'Removing photos…';
-  if (step.step === 'publishing') return 'Publishing…';
-  return `Uploading photo ${step.index} of ${step.total}…`;
-}
-
-/**
- * FR10: a verified owner edits one of their own listings: details, photos, price visibility and availability.
- * A draft can be saved as often as needed and published once it is complete; a live listing is just saved.
- */
+/** FR10: an owner edits, publishes or archives one of their own listings. */
 export default function EditListingScreen() {
-  return <RoleGate area="my-listings">{(profile) => <EditLoader key={profile.id} />}</RoleGate>;
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <RoleGate area="my-listings">{(profile) => <EditListing key={`${profile.id}:${id}`} id={id} />}</RoleGate>;
 }
 
-function EditLoader() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, retry } = useOwnListing(id);
+type Load = { status: 'loading' } | { status: 'missing' } | { status: 'error'; message: string } | { status: 'ready'; listing: ManagedListing };
+
+function EditListing({ id }: { id: string | undefined }) {
+  const [load, setLoad] = useState<Load>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
   const amenities = useAmenities();
 
-  if (state.status === 'loading' || (state.status === 'ready' && amenities.status === 'loading')) {
-    return <Layout title="Edit listing"><ActivityIndicator accessibilityLabel="Loading your listing" /></Layout>;
-  }
-  if (state.status === 'error') {
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    findOwnListing(id, listings.own).then(
+      (listing) => { if (active) setLoad(listing ? { status: 'ready', listing } : { status: 'missing' }); },
+      (error) => { if (active) setLoad({ status: 'error', message: backendError(error).error.message }); },
+    );
+    return () => { active = false; };
+  }, [id, attempt]);
+
+  const header = <AppHeader title="Edit listing" back={() => goBack('/my-listings')} backLabel="Back to my listings" />;
+  if (!id || load.status === 'missing') {
     return (
-      <Layout title="Edit listing">
-        <Notice tone="error">{state.message}</Notice>
-        <Button label="Try again" onPress={retry} />
-      </Layout>
+      <Screen pageTitle="Edit listing" width={FormWidth} header={header}>
+        <EmptyState icon="listings" title="Listing not found" body="It may have been removed, or it belongs to another account.">
+          <Button label="Back to my listings" onPress={() => router.replace('/my-listings')} />
+        </EmptyState>
+      </Screen>
     );
   }
-  if (state.status === 'missing') {
+  if (load.status === 'error') {
     return (
-      <Layout title="Edit listing">
-        <Notice tone="info">We couldn’t find that listing among yours.</Notice>
-        <Button variant="secondary" label="Back to my listings" onPress={() => router.dismissTo('/my-listings')} />
-      </Layout>
+      <Screen pageTitle="Edit listing" width={FormWidth} header={header}>
+        <EmptyState icon="error" title="Couldn’t load this listing" body={load.message}>
+          <Button variant="secondary" label="Try again" onPress={() => { setLoad({ status: 'loading' }); setAttempt((n) => n + 1); }} />
+        </EmptyState>
+      </Screen>
     );
   }
-  if (!canEdit(state.listing)) {
+  if (load.status === 'loading' || amenities.status === 'loading') {
     return (
-      <Layout title="Edit listing">
-        <Notice tone="info">
-          {state.listing.status === 'archived'
-            ? 'This listing is archived. Archived listings can’t be edited or shown to students again.'
-            : 'This listing can’t be edited.'}
-        </Notice>
-        <Button variant="secondary" label="Back to my listings" onPress={() => router.dismissTo('/my-listings')} />
-      </Layout>
+      <Screen pageTitle="Edit listing" width={FormWidth} header={header}>
+        <View style={styles.loading}><ActivityIndicator accessibilityLabel="Loading listing" /></View>
+      </Screen>
     );
   }
-  // The amenity list is needed to show which amenities are ticked; without it a save could drop them.
-  if (amenities.status === 'error') {
-    return (
-      <Layout title="Edit listing">
-        <Notice tone="error">Couldn’t load the amenity list, so this listing can’t be edited yet.</Notice>
-        <Button label="Try again" onPress={amenities.retry} />
-      </Layout>
-    );
-  }
-  return <EditForm key={state.listing.id} listing={state.listing} reference={amenities.rows} />;
+  const ids = Object.fromEntries(amenities.rows.map((row) => [row.name, row.id]));
+  return <Editor listing={load.listing} amenityIds={ids} onChange={(listing) => setLoad({ status: 'ready', listing })} />;
 }
 
-function EditForm({ listing, reference }: { listing: ManagedListing; reference: { id: string; name: string }[] }) {
-  const before = useMemo(() => inputFromListing(listing, reference), [listing, reference]);
-  const [form, setForm] = useState<ListingForm>(() => formFromListing(listing, reference));
+function Editor({ listing, amenityIds, onChange }: {
+  listing: ManagedListing; amenityIds: Record<string, string>; onChange: (listing: ManagedListing) => void;
+}) {
+  const chrome = useChromeInsets({ tabs: true });
+  const { toast, show } = useToast(chrome.bottom + 72);
+  const [form, setForm] = useState<ListingForm>(() => toListingForm(listing, amenityIds));
   const [errors, setErrors] = useState<ListingErrors>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [step, setStep] = useState<EditStep | null>(null);
-  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
-  const [photoErrors, setPhotoErrors] = useState<Record<string, string>>({});
-  // Kept across attempts so a retry skips photos already uploaded or removed.
-  const progress = useRef<EditProgress>(initialEditProgress);
-  const [saved, setSaved] = useState<EditProgress>(initialEditProgress);
-  const busy = step !== null;
-  const draft = isDraft(listing);
-  // Which button started the work, so only that one shows the spinner.
-  const [action, setAction] = useState<'save' | 'publish' | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState<'save' | 'publish' | 'archive' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState(false);
+  const archived = listing.status === 'archived';
+  const draft = listing.status === 'draft';
 
   const set = <K extends keyof ListingForm>(key: K, value: ListingForm[K]) => {
-    setForm((current) => ({
-      ...current,
-      [key]: value,
-      // A changed location has to be checked on the map again.
-      ...(key === 'coordinates' ? { coordinatesConfirmed: false } : {}),
-    }));
+    setDirty(true);
+    setForm((current) => ({ ...current, [key]: value, ...(key === 'coordinates' ? { coordinatesConfirmed: false } : {}) }));
     setErrors((current) => ({ ...current, [key]: undefined, ...(key === 'coordinates' ? { coordinatesConfirmed: undefined } : {}) }));
   };
 
-  const toggleRemoved = (photoId: string) => {
-    setRemoved((current) => {
-      const next = new Set(current);
-      if (next.has(photoId)) next.delete(photoId);
-      else next.add(photoId);
-      return next;
-    });
-    setErrors((current) => ({ ...current, photos: undefined }));
+  /**
+   * Saves the form; resolves false when a field needs fixing or the save failed. Saving a draft only needs a
+   * title, type and address; publishing it, or saving a live listing, needs every detail (FR9, FR10).
+   */
+  const save = async (kind: 'save' | 'publish'): Promise<boolean> => {
+    setError(null);
+    const checked = draft && kind === 'save' ? validateDraft(form, { existingPhotos: listing.photos.length }) : validateListingDetails(form);
+    if (!checked.ok) { setErrors(checked.errors); setError('Some details need fixing. They’re marked below.'); return false; }
+    try {
+      onChange(await listings.update(listing.id, checked.input));
+      markListingsChanged();
+      setDirty(false);
+      return true;
+    } catch (failure) {
+      setError(backendError(failure).error.message);
+      return false;
+    }
   };
 
-  // `publish` is only for a draft: it goes live once everything is saved. Otherwise a draft is kept as a draft.
-  const submit = async (publish: boolean) => {
-    setFormError(null);
-    // Saving a draft asks for a title, type and address. Publishing, and editing a live listing, ask for everything.
-    const complete = !draft || publish;
-    const checked = (complete ? validateListing : validateDraft)(form, { existingPhotos: listing.photos.length - removed.size });
-    if (!checked.ok) {
-      setErrors(checked.errors);
-      setFormError(publish ? 'Finish the highlighted fields to publish. You can save the draft in the meantime.' : 'Check the highlighted fields.');
-      return;
+  const run = async (kind: 'save' | 'publish') => {
+    setBusy(kind);
+    try {
+      if (!(await save(kind))) return;
+      if (kind === 'save') { show({ message: 'Changes saved' }); return; }
+      const published = await listings.publish(listing.id);
+      markListingsChanged();
+      onChange(published);
+      show({ message: 'Your listing is live' });
+    } catch (failure) {
+      setError(backendError(failure).error.message);
+    } finally {
+      setBusy(null);
     }
-    const plan = photoPlanProblem({ existing: listing.photos.length, removing: removed.size, adding: form.photos.length, draft: draft && !publish });
-    if (plan) {
-      setErrors({ photos: plan });
-      setFormError('Check the photos.');
-      return;
-    }
-    const unchanged = !Object.keys(changedFields(before, checked.input)).length && !removed.size && !form.photos.length && !saved.removed.length;
-    // Nothing to save, but a draft the owner wants to publish still has to go live.
-    if (unchanged && !publish) {
-      goBack();
-      return;
-    }
-    setPhotoErrors({});
-    setAction(publish ? 'publish' : 'save');
-    const result = await saveListingEdit(listing, before, checked.input, { remove: [...removed], add: form.photos }, progress.current, api, setStep, { publish });
-    setStep(null);
-    setAction(null);
-    progress.current = result.progress;
-    setSaved(result.progress);
-    // Anything saved before a later step failed is already stored, so other screens should load it again.
-    const notice = result.status === 'saved' ? (result.published ? 'Listing published. Students can find it now.' : draft ? 'Draft saved.' : 'Changes saved.') : undefined;
-    if (result.status === 'saved' || result.stage !== 'details') markListingsChanged(listing.id, notice);
-    if (result.status === 'saved') {
-      // Pop this screen so My listings is the one on top, not a second copy of it.
+  };
+
+  const archive = async () => {
+    setBusy('archive');
+    try {
+      await listings.archive(listing.id);
+      markListingsChanged();
+      setArchiving(false);
       router.dismissTo('/my-listings');
-      return;
+    } catch (failure) {
+      setError(backendError(failure).error.message);
+      setArchiving(false);
+    } finally {
+      setBusy(null);
     }
-    setPhotoErrors(result.photoErrors);
-    setFormError(result.message);
   };
 
-  const priceWillHide = !draft && listing.price_visible && !form.priceVisible;
-  const keptPhotos = listing.photos.filter((photo) => !removed.has(photo.id));
-
+  const fieldProps = { form, errors, set, busy: Boolean(busy) || archived };
   return (
-    <Layout title={draft ? 'Edit draft' : 'Edit listing'}>
-      {draft && <StatusHeader status="draft" />}
-      <ListingFormFields form={form} errors={errors} busy={busy} onChange={set}
-        onToggleCoordinatesConfirmed={() => { setForm((c) => ({ ...c, coordinatesConfirmed: !c.coordinatesConfirmed })); setErrors((c) => ({ ...c, coordinatesConfirmed: undefined })); }} />
-      {priceWillHide && <Notice tone="info">Right after you save, students will see “Contact owner for price” instead of the amount.</Notice>}
-
-      <Section title="Photos">
-        <ExistingPhotos photos={listing.photos} removed={removed} onToggle={toggleRemoved} disabled={busy} />
-        <PhotoPicker photos={form.photos} onChange={(photos) => set('photos', photos)} error={errors.photos} reserved={keptPhotos.length}
-          status={{ uploaded: saved.uploaded, errors: photoErrors }} disabled={busy} />
-      </Section>
-
-      {step && (
-        <View accessibilityLiveRegion="polite">
-          <Notice tone="info">{stepLabel(step)}</Notice>
+    <View style={styles.flex}>
+      <Screen
+        pageTitle={`Edit ${listing.title}`}
+        width={FormWidth}
+        header={<AppHeader title="Edit listing" back={() => goBack('/my-listings')} backLabel="Back to my listings"
+          right={listing.status === 'published' ? (
+            <IconButton icon="view" tone="plain" label="See it as students do" onPress={() => router.push(`/listing/${listing.id}`)} />
+          ) : undefined} />}
+        footer={archived ? undefined : (
+          <ActionBar>
+            {draft ? (
+              <>
+                <View style={styles.flex}><Button variant="secondary" label="Save draft" busy={busy === 'save'} disabled={Boolean(busy)} onPress={() => void run('save')} /></View>
+                <View style={styles.flex}><Button label="Publish" busy={busy === 'publish'} disabled={Boolean(busy)} onPress={() => void run('publish')} /></View>
+              </>
+            ) : (
+              <View style={styles.flex}><Button label={dirty ? 'Save changes' : 'Saved'} busy={busy === 'save'} disabled={Boolean(busy) || !dirty} onPress={() => void run('save')} /></View>
+            )}
+          </ActionBar>
+        )}>
+        <View style={styles.summary}>
+          <Tag label={listing.status === 'published' ? 'Published' : draft ? 'Draft' : 'Taken down'} tone={listing.status === 'published' ? 'success' : 'neutral'} />
+          <ThemedText type="title" accessibilityRole="header">{listing.title}</ThemedText>
         </View>
-      )}
-      {formError && !busy ? <Notice tone="error">{formError}</Notice> : null}
-      {draft ? (
-        <>
-          <ThemedText type="small" themeColor="textSecondary">
-            To publish, a listing needs a title, property type, address, a confirmed map pin and at least one photo.
-          </ThemedText>
-          <Button label="Publish listing" onPress={() => submit(true)} busy={busy && action === 'publish'} disabled={busy} />
-          <Button variant="secondary" label="Save draft" onPress={() => submit(false)} busy={busy && action === 'save'} disabled={busy} />
-        </>
-      ) : (
-        <Button label="Save changes" onPress={() => submit(false)} busy={busy} />
-      )}
-      <Button variant="secondary" label="Cancel" onPress={goBack} disabled={busy} />
-    </Layout>
+        {archived ? <Notice tone="info">This listing was taken down. Students can’t see it, and it can’t be changed or put back up.</Notice> : null}
+        {error ? <Notice tone="error">{error}</Notice> : null}
+
+        <Section title="Price and availability"><PriceFields {...fieldProps} /></Section>
+        <Section title="About the place"><BasicsFields {...fieldProps} /></Section>
+        <Section title="Location"><LocationFields {...fieldProps} /></Section>
+        <Section title="Photos">
+          <StoredPhotos listing={listing} disabled={archived || Boolean(busy)} onChange={onChange} notify={(message) => show({ message })} />
+        </Section>
+
+        {!archived ? (
+          <Section title="Take it down">
+            <ThemedText type="small" themeColor="textSecondary">
+              This removes the listing for good. If it’s only full for now, turn off “Open for new tenants” instead.
+            </ThemedText>
+            <Button variant="danger" icon="archive" label="Take down listing" disabled={Boolean(busy)} onPress={() => setArchiving(true)} />
+          </Section>
+        ) : null}
+      </Screen>
+      {toast}
+
+      <Sheet visible={archiving} title={`Take down “${listing.title}”?`} onClose={() => setArchiving(false)} busy={busy === 'archive'}
+        footer={(
+          <>
+            <View style={styles.flex}><Button variant="secondary" label="Cancel" disabled={busy === 'archive'} onPress={() => setArchiving(false)} /></View>
+            <View style={styles.flex}><Button variant="dangerSolid" label="Take down listing" busy={busy === 'archive'} onPress={() => void archive()} /></View>
+          </>
+        )}>
+        <ThemedText>
+          Students won’t see it anymore, even if they saved it. Messages about it stay in your inquiries. Once it’s taken
+          down, it can’t be changed or put back up.
+        </ThemedText>
+      </Sheet>
+    </View>
   );
 }
 
-function Layout({ title, children }: { title: string; children: ReactNode }) {
-  const insets = useSafeAreaInsets();
+/** Photos already stored on the listing: rearrange them, pick the cover, remove one, or add more up to the limit (FR10). */
+function StoredPhotos({ listing, disabled, onChange, notify }: {
+  listing: ManagedListing; disabled: boolean; onChange: (listing: ManagedListing) => void; notify: (message: string) => void;
+}) {
+  const [uploading, setUploading] = useState<{ index: number; total: number } | null>(null);
+  const [moving, setMoving] = useState(false);
+  const photos = [...listing.photos].sort((a, b) => a.sort_order - b.sort_order);
+  const room = PHOTO_MAX - photos.length;
+  // A published listing keeps at least one photo (FR9).
+  const lastOne = listing.status === 'published' && photos.length <= 1;
+
+  const move = async (from: number, to: number) => {
+    setMoving(true);
+    try {
+      onChange(await listings.reorderPhotos(listing.id, movePhoto(photos, from, to).map((photo) => photo.id)));
+      markListingsChanged();
+      notify(to === 0 ? 'Cover photo changed' : 'Photo moved');
+    } catch (error) {
+      notify(`Couldn’t move the photo. ${backendError(error).error.message}`);
+    } finally {
+      setMoving(false);
+    }
+  };
+
+  const remove = async (photo: Photo) => {
+    try {
+      await media.remove(listing.id, photo.id);
+      // The server closes the gap, so the photos after it move up one place.
+      onChange({ ...listing, photos: photos.filter((p) => p.id !== photo.id).map((p, index) => ({ ...p, sort_order: index })) });
+      markListingsChanged();
+      notify('Photo removed');
+    } catch (error) {
+      notify(`Couldn’t remove the photo. ${backendError(error).error.message}`);
+    }
+  };
+
+  const add = async () => {
+    const picked = await pickPhotos(room);
+    const usable = picked.filter((photo) => !photoProblem(photo));
+    if (usable.length < picked.length) notify('Some photos were skipped. Use JPG, PNG, or WebP pictures under 5 MB.');
+    const added: Photo[] = [];
+    for (const [index, photo] of usable.entries()) {
+      setUploading({ index: index + 1, total: usable.length });
+      try {
+        const { id } = await media.upload(listing.id, photo.file ?? { uri: photo.uri, name: photo.name, type: photo.type });
+        added.push({ id, sort_order: photos.length + added.length });
+      } catch (error) {
+        notify(`A photo didn’t upload. ${backendError(error).error.message}`);
+        break;
+      }
+    }
+    setUploading(null);
+    if (added.length) {
+      onChange({ ...listing, photos: [...listing.photos, ...added] });
+      notify(added.length === 1 ? 'Photo added' : `${added.length} photos added`);
+    }
+  };
+
   return (
-    <ThemedView style={styles.screen}>
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.content, {
-        paddingTop: Platform.OS === 'web' ? Spacing.six + Spacing.three : insets.top + Spacing.four,
-        paddingBottom: insets.bottom + BottomTabInset + Spacing.four,
-      }]}>
-        <Pressable accessibilityRole="link" onPress={goBack} style={styles.link}>
-          <ThemedText type="linkPrimary">‹ My listings</ThemedText>
-        </Pressable>
-        <ThemedText type="subtitle" accessibilityRole="header">{title}</ThemedText>
-        {children}
-      </ScrollView>
-    </ThemedView>
+    <View style={styles.group}>
+      <View style={styles.grid}>
+        {photos.map((photo, index) => (
+          <StoredPhoto key={photo.id} photo={photo} index={index} count={photos.length} disabled={disabled || uploading !== null || moving}
+            removable={!lastOne} onRemove={() => void remove(photo)}
+            onMove={listing.status === 'archived' || photos.length < 2 ? undefined : (to) => void move(index, to)} />
+        ))}
+        {room > 0 && !disabled ? <AddTile onPress={() => void add()} busy={uploading} /> : null}
+      </View>
+      {lastOne ? <ThemedText type="caption" themeColor="textSecondary">A published listing needs at least one photo. Add another before removing this one.</ThemedText> : null}
+    </View>
+  );
+}
+
+function StoredPhoto({ photo, index, count, disabled, removable, onRemove, onMove }: {
+  photo: Photo; index: number; count: number; disabled: boolean; removable: boolean; onRemove: () => void;
+  /** Left out when the photos can't be rearranged. */
+  onMove?: (to: number) => void;
+}) {
+  const theme = useTheme();
+  const { url } = usePhotoUrl(photo.id);
+  return (
+    <View style={styles.cell}>
+      <View style={[styles.tile, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
+        {url ? <Image source={{ uri: url, cacheKey: `listing-photo-${photo.id}` }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150}
+          accessibilityLabel={`Photo ${index + 1}${index === 0 ? ', cover' : ''}`} /> : null}
+        {index === 0 ? <View style={styles.cover}><ThemedText type="caption" style={styles.coverText}>Cover</ThemedText></View> : null}
+        {!disabled && removable ? (
+          <View style={styles.remove}>
+            <IconButton icon="close" label={`Remove photo ${index + 1}`} tone="overlay" size={28} onPress={onRemove} />
+          </View>
+        ) : null}
+      </View>
+      {onMove ? <PhotoMoves index={index} count={count} disabled={disabled} onMove={onMove} /> : null}
+    </View>
+  );
+}
+
+function AddTile({ onPress, busy }: { onPress: () => void; busy: { index: number; total: number } | null }) {
+  const theme = useTheme();
+  return (
+    <View style={styles.cell}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Add photos" disabled={busy !== null} onPress={onPress}
+        style={({ pressed }) => [styles.tile, styles.add, { borderColor: theme.border }, pressed && styles.pressed]}>
+        {busy ? <ActivityIndicator accessibilityLabel={`Uploading photo ${busy.index} of ${busy.total}`} /> : <Icon name="photo" size={24} color="primary" />}
+        <ThemedText type="caption" themeColor="primary" style={styles.bold}>{busy ? `${busy.index} of ${busy.total}` : 'Add photos'}</ThemedText>
+      </Pressable>
+    </View>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <ThemedText type="section" accessibilityRole="header">{title}</ThemedText>
+      {children}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: Spacing.three, gap: Spacing.four },
-  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  flex: { flex: 1 },
+  loading: { paddingVertical: Spacing.six, alignItems: 'center' },
+  summary: { gap: Spacing.two },
+  section: { gap: Spacing.three },
+  group: { gap: Spacing.two },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  cell: { width: '31%', flexGrow: 1, maxWidth: 160, gap: Spacing.one },
+  tile: { aspectRatio: 1, borderRadius: Radius.md, borderWidth: 1, overflow: 'hidden' },
+  add: { borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: Spacing.one },
+  cover: { position: 'absolute', left: 6, bottom: 6, backgroundColor: 'rgba(14,17,22,0.7)', borderRadius: 4, paddingHorizontal: 6 },
+  coverText: { color: '#FFFFFF', fontWeight: 700 },
+  remove: { position: 'absolute', top: 4, right: 4 },
+  pressed: { opacity: 0.6 },
+  bold: { fontWeight: 700 },
 });

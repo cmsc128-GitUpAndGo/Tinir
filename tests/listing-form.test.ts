@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { emptyListing, parseCoordinates, photoProblem, validateListing, type ListingForm, type PickedPhoto } from '../src/services/listing-form';
+import type { ManagedListing } from '../src/services/contracts';
+import {
+  emptyListing, parseCoordinates, parseLocation, photoProblem, priceText, stepErrors, toListingForm, validateListing, validateListingDetails,
+  type ListingForm, type PickedPhoto,
+} from '../src/services/listing-form';
 
 const photo = (patch: Partial<PickedPhoto> = {}): PickedPhoto =>
   ({ key: 'a', uri: 'file:///a.jpg', name: 'a.jpg', type: 'image/jpeg', size: 1000, ...patch });
@@ -88,7 +92,69 @@ describe('photo rules', () => {
   });
 
   it('rejects other types and oversized files', () => {
-    expect(photoProblem({ type: 'image/heic', size: 10 })).toMatch(/JPEG/);
+    expect(photoProblem({ type: 'image/heic', size: 10 })).toMatch(/JPG, PNG, or WebP/);
     expect(photoProblem({ type: 'image/png', size: 5 * 1024 * 1024 + 1 })).toMatch(/5 MB/);
+  });
+});
+
+describe('map links (FR9)', () => {
+  it('reads plain coordinates as before', () => {
+    expect(parseLocation('10.6435, 122.2285')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
+  });
+
+  it('reads the pin from full Google Maps and Apple Maps links', () => {
+    expect(parseLocation('https://www.google.com/maps/place/UPV/@10.6435123,122.2285987,17z/data=!3m1')).toEqual({ latitude: 10.643512, longitude: 122.228599 });
+    expect(parseLocation('https://www.google.com/maps/place/X/data=!4m6!3d10.643!4d122.228!16s')).toEqual({ latitude: 10.643, longitude: 122.228 });
+    expect(parseLocation('https://www.google.com/maps/search/?api=1&query=10.6435,122.2285')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
+    expect(parseLocation('https://maps.apple.com/?ll=10.6435,122.2285&q=Room')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
+    expect(parseLocation('https://maps.google.com/?q=10.6435%2C122.2285')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
+  });
+
+  it('rejects short links, out-of-range pins and other text', () => {
+    for (const text of ['https://maps.app.goo.gl/AbC123', 'https://maps.google.com/?q=95.1,122.2', 'Miagao', '']) {
+      expect(parseLocation(text), text).toBeNull();
+    }
+  });
+
+  it('accepts a pasted link in the form', () => {
+    const link = 'https://www.google.com/maps/@10.6435,122.2285,17z';
+    expect(validateListing(form({ coordinates: link }))).toMatchObject({ ok: true, input: { latitude: 10.6435, longitude: 122.2285 } });
+  });
+});
+
+describe('form steps and editing (FR9, FR10)', () => {
+  it('checks details without photos for an edit', () => {
+    expect(validateListingDetails(form({ photos: [] })).ok).toBe(true);
+    expect(validateListing(form({ photos: [] }))).toMatchObject({ ok: false, errors: { photos: expect.any(String) } });
+  });
+
+  it('keeps only the errors that belong to a step', () => {
+    const result = validateListing({ ...emptyListing });
+    if (result.ok) throw new Error('expected errors');
+    expect(Object.keys(stepErrors(result.errors, 0)).sort()).toEqual(['title', 'type']);
+    expect(Object.keys(stepErrors(result.errors, 1)).sort()).toEqual(['address', 'coordinates']);
+    expect(stepErrors(result.errors, 2)).toEqual({});
+    expect(Object.keys(stepErrors(result.errors, 3))).toEqual(['photos']);
+  });
+
+  it('formats centavos for the price field', () => {
+    expect(priceText(250000)).toBe('2,500');
+    expect(priceText(250050)).toBe('2,500.50');
+    expect(priceText(null)).toBe('');
+  });
+
+  it('turns a stored listing into an edit form that validates unchanged', () => {
+    const stored: ManagedListing = {
+      id: 'l1', title: 'Room', property_type: 'room', area: 'Sapa', price_visible: false, price_amount: 350000, price_period: 'semester',
+      availability_status: 'full', photos: [{ id: 'p', sort_order: 0 }], amenities: ['Wi-Fi', 'Unknown'], created_at: '', updated_at: '',
+      address: '1 Fake St', description: 'Quiet', house_rules: 'No pets', latitude: 10.6435, longitude: 122.2285, available_slots: 0,
+      last_confirmed_at: null, owner_id: 'o', status: 'published',
+    };
+    const edit = toListingForm(stored, { 'Wi-Fi': 'wifi-id' });
+    expect(edit).toMatchObject({
+      coordinates: '10.643500, 122.228500', coordinatesConfirmed: true, price: '3,500', pricePeriod: 'semester', slots: '0',
+      availability: 'full', amenityIds: ['wifi-id'], priceVisible: false,
+    });
+    expect(validateListingDetails(edit)).toMatchObject({ ok: true, input: { price_amount: 350000, available_slots: 0, latitude: 10.6435 } });
   });
 });

@@ -44,14 +44,20 @@ export function access(area: Area, viewer: Viewer): Access {
   }
 }
 
+/** Role areas a guest still sees in the tab bar, so its gate can explain what an account adds (FR2). */
+const GUEST_PREVIEW: readonly Area[] = ['saved'];
+
 /**
  * Areas shown in the tab bar. Role areas stay visible while the email is unverified, so the screen can
- * explain the verification step instead of the feature silently missing.
+ * explain the verification step instead of the feature silently missing. Guests also see Saved, whose
+ * screen asks them to log in.
  */
 export function visibleAreas(viewer: Viewer): Area[] {
   const role = viewer.kind === 'member' ? viewer.profile.role : null;
   return AREA_ORDER.filter((area) => {
     const roles = AREA_ROLES[area];
-    return roles === 'public' || (role !== null && roles.includes(role));
+    if (roles === 'public') return true;
+    if (viewer.kind === 'guest') return GUEST_PREVIEW.includes(area);
+    return role !== null && roles.includes(role);
   });
 }

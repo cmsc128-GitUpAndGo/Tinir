@@ -1,16 +1,26 @@
+import { useLocalSearchParams } from 'expo-router';
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AuthScreen } from '@/components/auth-screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 
-/** Privacy notice and terms shown during registration (REQUIREMENTS §6, NFR7). Not a claim of legal certification. */
+/**
+ * Privacy notice and terms, opened from registration or from Account (REQUIREMENTS §6, NFR7). Not a claim of
+ * legal certification. Auth screens sit outside the tab navigator, so there is no history to go back to and
+ * Back returns to whichever screen opened this one.
+ */
 export default function PrivacyScreen() {
+  const { from } = useLocalSearchParams<{ from?: string }>();
+  const back = from === 'account'
+    ? { href: '/account' as const, label: 'Back to account' }
+    : { href: '/auth/register' as const, label: 'Back to registration' };
   return (
     <AuthScreen
       title="Privacy notice and terms"
       intro="What Tinir collects when you register, why, and who can see it."
-      back={{ href: '/auth/register', label: 'Back to registration' }}>
+      back={back}>
       <Section title="What we collect">
         <Item>Your full name, email address, and password. The password is stored only as a secure hash by our sign-in provider.</Item>
         <Item>Whether you are a Student or a Property Owner.</Item>
@@ -43,7 +53,7 @@ export default function PrivacyScreen() {
         </Item>
       </Section>
 
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="caption" themeColor="textSecondary">
         Tinir aims to follow the Philippine Data Privacy Act of 2012 (RA 10173) by collecting only what it needs. This notice
         is not a claim of legal certification.
       </ThemedText>
@@ -51,26 +61,20 @@ export default function PrivacyScreen() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={styles.section}>
-      <ThemedText type="smallBold" accessibilityRole="header">
-        {title}
-      </ThemedText>
+      <ThemedText type="section" accessibilityRole="header">{title}</ThemedText>
       {children}
     </View>
   );
 }
 
-function Item({ children }: { children: React.ReactNode }) {
+function Item({ children }: { children: ReactNode }) {
   return (
     <View style={styles.item}>
-      <ThemedText type="small" aria-hidden>
-        •
-      </ThemedText>
-      <ThemedText type="small" style={styles.itemText}>
-        {children}
-      </ThemedText>
+      <ThemedText themeColor="textSecondary" aria-hidden>•</ThemedText>
+      <ThemedText style={styles.itemText}>{children}</ThemedText>
     </View>
   );
 }

@@ -1,15 +1,18 @@
 import { useCallback, useState, type ReactElement, type ReactNode } from 'react';
-import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View, type FlatListProps } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, View, type FlatListProps } from 'react-native';
 
-import { Notice } from '@/components/form';
+import { Button, Notice } from '@/components/form';
+import { PageTitle } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { EmptyState } from '@/components/ui/parts';
+import type { IconName } from '@/components/ui/icon';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
 import type { usePagedFeed } from '@/hooks/use-listing-feed';
+import { useChromeInsets } from '@/hooks/use-chrome-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { useWindowWidth } from '@/hooks/use-window-width';
-import { feedFailure, mergeVisibleIds, shouldLoadDeferredRow } from '@/services/listing-feed';
+import { countLabel, feedFailure, mergeVisibleIds, shouldLoadDeferredRow } from '@/services/listing-feed';
 
 const TWO_COLUMN_WIDTH = 720;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 1 };
@@ -18,21 +21,28 @@ type Feed<T extends { id: string }> = ReturnType<typeof usePagedFeed<T>>;
 
 /**
  * Tab screen showing a paged backend list, with loading, empty, error, load-more and pull-to-refresh states.
- * `noun` is the plural used in status text, e.g. "listings".
+ * `noun` is `[singular, plural]`, e.g. `['listing', 'listings']`, used in status text.
  */
-export function PagedList<T extends { id: string }>({ feed, header, renderItem, noun, empty, grid, deferOffscreenContent }: {
+export function PagedList<T extends { id: string }>({
+  pageTitle, feed, header, renderItem, noun, empty, grid, deferOffscreenContent, placeholder, overlay,
+}: {
+  pageTitle: string;
   feed: Feed<T>;
   header: ReactNode;
   renderItem: (item: T, loadDeferredContent: boolean) => ReactElement;
-  noun: string;
-  empty: { title: string; body: string; action?: { label: string; onPress: () => void } };
+  noun: [string, string];
+  empty: { icon: IconName; title: string; body: string; action?: { label: string; onPress: () => void } };
   /** Lay items out in two columns on wide screens. */
   grid?: boolean;
   /** Let rows start optional work when they first enter the viewport. */
   deferOffscreenContent?: boolean;
+  /** Shown in place of rows during the first load, such as skeleton cards. */
+  placeholder?: ReactNode;
+  /** Drawn over the list, such as a toast. */
+  overlay?: ReactNode;
 }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const chrome = useChromeInsets();
   const width = useWindowWidth();
   const columns = grid && width >= TWO_COLUMN_WIDTH ? 2 : 1;
   // Fixed widths keep a lone last card the same size as its row neighbours.
@@ -41,13 +51,15 @@ export function PagedList<T extends { id: string }>({ feed, header, renderItem, 
   const revalidating = feed.status === 'revalidating';
   const showingResults = feed.status === 'ready' || revalidating;
   const failure = feedFailure(feed);
+  const plural = noun[1];
   const [seenRows, setSeenRows] = useState<ReadonlySet<string>>(() => new Set<string>());
   const onViewableItemsChanged = useCallback<NonNullable<FlatListProps<T>['onViewableItemsChanged']>>(({ viewableItems }) => {
     setSeenRows((current) => mergeVisibleIds(current, viewableItems));
   }, []);
 
   return (
-    <ThemedView style={styles.screen}>
+    <ThemedView style={[styles.screen, { paddingTop: chrome.top }]}>
+      <PageTitle title={pageTitle} />
       <FlatList
         key={columns}
         data={feed.items}
@@ -63,46 +75,51 @@ export function PagedList<T extends { id: string }>({ feed, header, renderItem, 
         onViewableItemsChanged={deferOffscreenContent ? onViewableItemsChanged : undefined}
         columnWrapperStyle={columns > 1 ? styles.row : undefined}
         style={styles.list}
-        contentContainerStyle={[
-          styles.content,
-          {
-            paddingTop: Platform.OS === 'web' ? Spacing.six + Spacing.three : insets.top + Spacing.three,
-            paddingBottom: insets.bottom + BottomTabInset + Spacing.four,
-          },
-        ]}
+        contentContainerStyle={[styles.content, { paddingBottom: chrome.bottom + Spacing.five }]}
         ListHeaderComponent={
           <View style={styles.header}>
             {header}
             {failure === 'refresh' && (
-              // A failed refresh leaves older records on screen; say so next to the header's refresh control.
-              <Notice tone="error">
-                <ThemedText type="smallBold">Couldn’t refresh {noun}</ThemedText>
+              // A failed refresh leaves older records on screen; say so next to the header.
+              <Notice tone="error" title={`Couldn’t refresh ${plural}`}>
                 <ThemedText type="small">{feed.error} What’s shown below may be out of date.</ThemedText>
-                <ListButton label="Try again" onPress={feed.retry} />
+                <View style={styles.inline}><Button compact variant="secondary" label="Try again" onPress={feed.retry} /></View>
               </Notice>
             )}
           </View>
         }
         ListEmptyComponent={
           firstLoad ? (
-            <ListMessage
-              busy={feed.status === 'loading' || feed.status === 'refreshing'}
-              title={feed.status === 'error' ? `Couldn’t load ${noun}` : showingResults ? empty.title : `Loading ${noun}…`}
-              body={feed.status === 'error' ? feed.error : showingResults ? empty.body : null}
-              action={feed.status === 'error' ? { label: 'Try again', onPress: feed.retry } : showingResults ? empty.action : undefined}
-            />
+            feed.status === 'error' ? (
+              <EmptyState icon="error" title={`Couldn’t load ${plural}`} body={feed.error ?? undefined}>
+                <Button variant="secondary" label="Try again" onPress={feed.retry} />
+              </EmptyState>
+            ) : showingResults ? (
+              <EmptyState icon={empty.icon} title={empty.title} body={empty.body}>
+                {empty.action ? <Button label={empty.action.label} onPress={empty.action.onPress} /> : null}
+              </EmptyState>
+            ) : placeholder ? (
+              <View style={styles.placeholder} accessibilityLabel={`Loading ${plural}`} accessibilityLiveRegion="polite">{placeholder}</View>
+            ) : (
+              <View style={styles.message} accessibilityLiveRegion="polite">
+                <ActivityIndicator accessibilityLabel={`Loading ${plural}`} />
+              </View>
+            )
           ) : undefined
         }
         ListFooterComponent={
           firstLoad ? undefined : (
             <View style={styles.footer} accessibilityLiveRegion="polite">
-              {feed.status === 'loading-more' && <ActivityIndicator accessibilityLabel={`Loading more ${noun}`} />}
+              {feed.status === 'loading-more' && <ActivityIndicator accessibilityLabel={`Loading more ${plural}`} />}
               {failure === 'more' && (
-                <ListMessage title={`Couldn’t load more ${noun}`} body={feed.error} action={{ label: 'Try again', onPress: feed.retry }} />
+                <Notice tone="error" title={`Couldn’t load more ${plural}`}>
+                  <ThemedText type="small">{feed.error}</ThemedText>
+                  <View style={styles.inline}><Button compact variant="secondary" label="Try again" onPress={feed.retry} /></View>
+                </Notice>
               )}
-              {showingResults && feed.hasMore && <ListButton label="Load more" onPress={feed.loadMore} disabled={revalidating} />}
+              {showingResults && feed.hasMore && <Button variant="secondary" label="Load more" onPress={feed.loadMore} disabled={revalidating} />}
               {showingResults && !feed.hasMore && (
-                <ThemedText type="small" themeColor="textSecondary">You’ve seen all {feed.items.length} {noun}.</ThemedText>
+                <ThemedText type="caption" themeColor="textSecondary">That’s all {countLabel(feed.items.length, noun)}.</ThemedText>
               )}
             </View>
           )
@@ -113,45 +130,20 @@ export function PagedList<T extends { id: string }>({ feed, header, renderItem, 
           <RefreshControl refreshing={feed.status === 'refreshing'} onRefresh={feed.refresh} tintColor={theme.textSecondary} />
         }
       />
+      {overlay}
     </ThemedView>
-  );
-}
-
-function ListMessage({ title, body, busy, action }: {
-  title: string; body?: string | null; busy?: boolean; action?: { label: string; onPress: () => void };
-}) {
-  return (
-    <View style={styles.message} accessibilityLiveRegion="polite">
-      {busy && <ActivityIndicator />}
-      <ThemedText type="smallBold">{title}</ThemedText>
-      {body ? <ThemedText type="small" themeColor="textSecondary" style={styles.center}>{body}</ThemedText> : null}
-      {action && <ListButton label={action.label} onPress={action.onPress} />}
-    </View>
-  );
-}
-
-function ListButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled} accessibilityState={{ disabled }}
-      style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
-      <ThemedView type="backgroundSelected" style={styles.buttonInner}>
-        <ThemedText type="smallBold">{label}</ThemedText>
-      </ThemedView>
-    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   list: { flex: 1 },
-  content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: Spacing.three, gap: Spacing.three },
-  header: { gap: Spacing.two, marginBottom: Spacing.two },
+  content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: Spacing.three, paddingTop: Spacing.two, gap: Spacing.three },
+  header: { gap: Spacing.three, marginBottom: Spacing.one },
   row: { gap: Spacing.three },
   full: { width: '100%' },
-  footer: { alignItems: 'center', paddingVertical: Spacing.three, minHeight: 48 },
-  message: { alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.five },
-  center: { textAlign: 'center' },
-  button: { minHeight: 44, borderRadius: Spacing.three, overflow: 'hidden' },
-  buttonInner: { minHeight: 44, paddingHorizontal: Spacing.four, justifyContent: 'center', borderRadius: Spacing.three },
-  pressed: { opacity: 0.7 },
+  footer: { alignItems: 'center', paddingVertical: Spacing.three, minHeight: 48, gap: Spacing.two },
+  message: { alignItems: 'center', paddingVertical: Spacing.five },
+  placeholder: { gap: Spacing.three },
+  inline: { alignSelf: 'flex-start' },
 });

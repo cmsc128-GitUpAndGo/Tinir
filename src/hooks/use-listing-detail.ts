@@ -23,7 +23,7 @@ export function useListingDetail(id: string | undefined) {
     let active = true;
     const settle = (state: DetailState) => { if (active) setLoaded({ key, state }); };
     if (!isBackendConfigured()) {
-      settle({ status: 'error', message: 'This listing is unavailable because the app is not connected to the backend.' });
+      settle({ status: 'error', message: 'Couldn’t load this listing right now. Try again later.' });
     } else {
       listings.get(id).then((listing) => settle({ status: 'ready', listing }), (error) => settle(detailFailure(error)));
     }

@@ -12,7 +12,7 @@ vi.mock('@/lib/supabase/client', () => ({ getSupabase: () => shared.client }));
 import { listings } from '../../src/services/backend';
 import type { ListingInput } from '../../src/services/contracts';
 import type { PickedPhoto } from '../../src/services/listing-form';
-import { initialProgress, publishListing, type PublishApi } from '../../src/services/listing-publish';
+import { initialProgress, publishListing, saveDraft, type PublishApi } from '../../src/services/listing-publish';
 import { media } from '../../src/services/media';
 
 // FR9 end to end: the app's own publish flow against local Auth, the RPC gateway and the media function.
@@ -58,6 +58,7 @@ const photo = (key: string, bytes: Uint8Array = png, type = 'image/png'): Picked
   ({ key, uri: '', name: `${key}.png`, type, size: bytes.length, file: new Blob([new Uint8Array(bytes)], { type }) });
 const api: PublishApi = {
   create: listings.create, update: listings.update, publish: listings.publish, removePhoto: media.remove,
+  reorderPhotos: listings.reorderPhotos,
   upload: (id, p) => media.upload(id, p.file!),
 };
 const base: ListingInput = {
@@ -129,6 +130,23 @@ describe('creating a listing (FR9)', () => {
     const retry = await publishListing({ ...base, title: 'Fictional retry room' }, [photo('good')], first.progress, api);
     expect(retry).toMatchObject({ status: 'published', listing: { id: draftId } });
     expect(sql(`SELECT count(*) FROM app_private.listing_photos WHERE listing_id='${draftId}'`)).toBe('1');
+  });
+
+  it('stores the photo order the owner chose, and new photos go after the cover', async () => {
+    as(owner);
+    const first = await saveDraft({ ...base, title: 'Fictional photo order' }, [photo('a'), photo('b')], initialProgress, api);
+    expect(first.status).toBe('saved');
+    const stored = first.progress.uploaded;
+    const order = (id: string) => sql(`SELECT string_agg(id::text, ',' ORDER BY sort_order) FROM app_private.listing_photos WHERE listing_id='${id}'`);
+    const draftId = first.progress.draftId!;
+    expect(order(draftId)).toBe(`${stored.a},${stored.b}`);
+
+    const second = await saveDraft({ ...base, title: 'Fictional photo order' }, [photo('c'), photo('b'), photo('a')], first.progress, api);
+    expect(second.status).toBe('saved');
+    expect(order(draftId)).toBe(`${second.progress.uploaded.c},${stored.b},${stored.a}`);
+
+    await media.remove(draftId, second.progress.uploaded.c);
+    expect(sql(`SELECT string_agg(sort_order::text, ',' ORDER BY sort_order) FROM app_private.listing_photos WHERE listing_id='${draftId}'`)).toBe('0,1');
   });
 
   it('rejects oversized and mislabelled photos on the server', async () => {

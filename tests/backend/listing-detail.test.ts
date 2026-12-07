@@ -153,7 +153,7 @@ describe('listing details (FR6)', () => {
       expect((await detail(viewer, ids.archived)).code).toBe('NOT_FOUND');
       expect((await detail(viewer, randomUUID())).code).toBe('NOT_FOUND');
     }
-    expect((await detail(guest, 'not-a-uuid')).code).toBe('DB_22P02');
+    expect((await detail(guest, 'not-a-uuid')).code).toBe('INVALID_INPUT');
   });
 
   it('drops owner contacts for a logged-out token that has not expired yet', async () => {

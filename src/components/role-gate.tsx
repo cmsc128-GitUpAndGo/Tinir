@@ -1,22 +1,31 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { Button, Notice } from '@/components/form';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, Spacing } from '@/constants/theme';
+import { Button } from '@/components/form';
+import { Screen, ScreenTitle } from '@/components/screen';
+import type { IconName } from '@/components/ui/icon';
+import { EmptyState } from '@/components/ui/parts';
+import { Spacing } from '@/constants/theme';
 import { useViewer } from '@/lib/viewer-provider';
 import { access, type Area } from '@/services/access';
 import type { Profile } from '@/services/contracts';
 
-const AREA_COPY: Record<Area, { title: string; roles: string; purpose: string }> = {
-  browse: { title: 'Browse', roles: 'everyone', purpose: 'browse listings' },
-  account: { title: 'Account', roles: 'everyone', purpose: 'manage your account' },
-  saved: { title: 'Saved Properties', roles: 'students', purpose: 'save listings and compare them later' },
-  inquiries: { title: 'Inquiries', roles: 'students and property owners', purpose: 'send and answer inquiries' },
-  'my-listings': { title: 'My listings', roles: 'property owners', purpose: 'post and manage your listings' },
+const AREA_COPY: Record<Area, { title: string; roles: string; purpose: string; icon: IconName; pitch: string }> = {
+  browse: { title: 'Browse', roles: 'everyone', purpose: 'browse listings', icon: 'home', pitch: '' },
+  account: { title: 'Account', roles: 'everyone', purpose: 'manage your account', icon: 'account', pitch: '' },
+  saved: {
+    title: 'Saved', roles: 'students', purpose: 'save places and compare them later', icon: 'saved',
+    pitch: 'Keep a shortlist',
+  },
+  inquiries: {
+    title: 'Inquiries', roles: 'students and property owners', purpose: 'send and answer inquiries', icon: 'inquiries',
+    pitch: 'Ask owners, track replies',
+  },
+  'my-listings': {
+    title: 'My listings', roles: 'property owners', purpose: 'post and manage your listings', icon: 'listings',
+    pitch: 'List your place',
+  },
 };
 
 /**
@@ -32,54 +41,32 @@ export function RoleGate({ area, children }: { area: Area; children: (profile: P
   const copy = AREA_COPY[area];
   const reason = result.allowed ? 'loading' : result.reason;
   return (
-    <GateLayout title={copy.title}>
-      {reason === 'loading' && <ActivityIndicator accessibilityLabel="Checking your account" />}
+    <Screen pageTitle={copy.title}>
+      <ScreenTitle title={copy.title} />
+      {reason === 'loading' && <View style={styles.loading}><ActivityIndicator accessibilityLabel="Checking your account" /></View>}
       {reason === 'login' && (
-        <>
-          <ThemedText themeColor="textSecondary">Log in or create an account to {copy.purpose}.</ThemedText>
+        <EmptyState icon={copy.icon} title={copy.pitch} body={`Log in or create an account to ${copy.purpose}.`}>
           <Button label="Log in" onPress={() => router.push('/auth/login')} />
           <Button variant="secondary" label="Create an account" onPress={() => router.push('/auth/register')} />
-        </>
+        </EmptyState>
       )}
       {reason === 'wrong-role' && (
-        <>
-          <Notice tone="info">This page is only for {copy.roles}.</Notice>
+        <EmptyState icon="lock" title="Not available for your account" body={`This page is only for ${copy.roles}.`}>
           <Button variant="secondary" label="Back to browsing" onPress={() => router.replace('/')} />
-        </>
+        </EmptyState>
       )}
       {reason === 'unverified' && (
-        <>
-          <Notice tone="error">Verify your email to {copy.purpose}. You can keep browsing meanwhile.</Notice>
-          <Button variant="secondary" label="Go to account" onPress={() => router.replace('/account')} />
-        </>
+        <EmptyState icon="mail" title="Verify your email first" body={`Open the link we emailed you to ${copy.purpose}. You can keep browsing meanwhile.`}>
+          <Button label="Go to account" onPress={() => router.replace('/account')} />
+        </EmptyState>
       )}
       {reason === 'unknown' && viewer.kind === 'unknown' && (
-        <>
-          <Notice tone="error">{viewer.message}</Notice>
+        <EmptyState icon="error" title="Couldn’t load your account" body={viewer.message}>
           <Button variant="secondary" label="Try again" onPress={reload} />
-        </>
+        </EmptyState>
       )}
-    </GateLayout>
+    </Screen>
   );
 }
 
-function GateLayout({ title, children }: { title: string; children: ReactNode }) {
-  const insets = useSafeAreaInsets();
-  return (
-    <ThemedView style={styles.screen}>
-      <ScrollView contentContainerStyle={[styles.content, {
-        paddingTop: Platform.OS === 'web' ? Spacing.six + Spacing.three : insets.top + Spacing.four,
-        paddingBottom: insets.bottom + BottomTabInset + Spacing.four,
-      }]}>
-        <ThemedText type="subtitle" accessibilityRole="header">{title}</ThemedText>
-        <View style={styles.section}>{children}</View>
-      </ScrollView>
-    </ThemedView>
-  );
-}
-
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: Spacing.three, gap: Spacing.four },
-  section: { gap: Spacing.three },
-});
+const styles = StyleSheet.create({ loading: { paddingVertical: Spacing.six, alignItems: 'center' } });

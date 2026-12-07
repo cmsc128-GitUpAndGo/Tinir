@@ -5,10 +5,14 @@ import { Dimensions, StyleSheet, View } from 'react-native';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { useTheme } from '@/hooks/use-theme';
+
 const INITIAL_SCALE_FACTOR = Dimensions.get('screen').height / 90;
 const DURATION = 600;
 
+/** Continues the native splash (same Tinir tile, same background) and fades it out once the app has drawn. */
 export function AnimatedSplashOverlay() {
+  const theme = useTheme();
   const [animate, setAnimate] = useState(false);
   const [visible, setVisible] = useState(true);
 
@@ -33,7 +37,8 @@ export function AnimatedSplashOverlay() {
     },
   });
 
-  const image = <Image style={styles.image} source={require('@/assets/images/expo-logo.png')} />;
+  const image = <Image style={styles.splashImage} source={require('@/assets/images/splash-icon.png')} />;
+  const overlay = [styles.splashOverlay, { backgroundColor: theme.background }];
 
   return animate ? (
     <Animated.View
@@ -43,7 +48,7 @@ export function AnimatedSplashOverlay() {
           scheduleOnRN(setVisible, false);
         }
       })}
-      style={styles.splashOverlay}>
+      style={overlay}>
       {image}
     </Animated.View>
   ) : (
@@ -53,7 +58,7 @@ export function AnimatedSplashOverlay() {
           setAnimate(true);
         });
       }}
-      style={styles.splashOverlay}>
+      style={overlay}>
       {image}
     </View>
   );
@@ -138,9 +143,13 @@ const styles = StyleSheet.create({
     height: 128,
     position: 'absolute',
   },
+  // Matches imageWidth in the expo-splash-screen config (app.json).
+  splashImage: {
+    width: 100,
+    height: 100,
+  },
   splashOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#208AEF',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1000,

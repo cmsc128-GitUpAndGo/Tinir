@@ -127,7 +127,8 @@ The application client only uses the first two. The Edge Function derives `actor
 | Bookmark / Saved Properties | write `save_listing`; read `saved_listing_status` for one published listing and `saved_listings` for the student's paginated bookmarks |
 | Campus distance | read `distance` |
 | Semester reminders / reconfirmation | read `reminders`; write `reconfirm_listing` |
-| Photo upload/read/delete | Edge Function `media` |
+| Photo upload/read/delete | Edge Function `media`; a new photo goes after the others, and removing one closes the gap |
+| Photo order and cover | write `reorder_photos` with `id` and `photo_ids` (every ready photo once; the first is the cover) |
 
 Read lists use `page` (default 1) and `page_size` (default 20, maximum 50), returning `{items, page, page_size}`. Discovery accepts keyword `q`, property `type`, min/max price in **centavos**, and amenity names. Listing mutations accept amenity IDs. Client service modules expose typed wrappers and generated RPC types.
 

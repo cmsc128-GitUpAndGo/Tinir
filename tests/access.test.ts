@@ -11,7 +11,7 @@ const guest: Viewer = { kind: 'guest' };
 
 describe('visibleAreas (FR5 navigation)', () => {
   it('gives each role its own tabs', () => {
-    expect(visibleAreas(guest)).toEqual(['browse', 'account']);
+    expect(visibleAreas(guest)).toEqual(['browse', 'saved', 'account']);
     expect(visibleAreas(member('student'))).toEqual(['browse', 'saved', 'inquiries', 'account']);
     expect(visibleAreas(member('owner'))).toEqual(['browse', 'my-listings', 'inquiries', 'account']);
   });

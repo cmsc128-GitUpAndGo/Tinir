@@ -8,6 +8,7 @@ export interface PublishApi {
   update: (id: string, input: ListingInput) => Promise<ManagedListing>;
   upload: (listingId: string, photo: PickedPhoto) => Promise<{ id: string }>;
   removePhoto: (listingId: string, photoId: string) => Promise<unknown>;
+  reorderPhotos: (listingId: string, photoIds: string[]) => Promise<unknown>;
   publish: (id: string) => Promise<ManagedListing>;
 }
 
@@ -87,6 +88,16 @@ async function storeDraft(
     const first = Object.values(photoErrors)[0];
     return fail('photos', `${missing} of ${photos.length} photos weren’t uploaded${failed ? `: ${first}` : '.'} Your listing is saved as a draft.`, photoErrors);
   }
+
+  // New photos are stored after the others, in the order picked. Once some were stored by an earlier attempt,
+  // the owner may have rearranged them since, so the form's order is saved explicitly.
+  if (Object.keys(previous.uploaded).length && photos.length > 1) {
+    try {
+      await api.reorderPhotos(draftId, photos.map((photo) => progress.uploaded[photo.key]));
+    } catch (error) {
+      return fail('photos', `The photo order couldn’t be saved. ${backendError(error).error.message}`);
+    }
+  }
   return { draftId, progress };
 }
 
@@ -125,7 +136,7 @@ export async function saveDraft(
   input: ListingInput,
   photos: PickedPhoto[],
   previous: PublishProgress,
-  api: Pick<PublishApi, 'create' | 'update' | 'upload' | 'removePhoto'>,
+  api: Pick<PublishApi, 'create' | 'update' | 'upload' | 'removePhoto' | 'reorderPhotos'>,
   onStep: (step: PublishStep) => void = () => {},
 ): Promise<DraftResult> {
   const stored = await storeDraft(input, photos, previous, { ...api, publish: async () => { throw new Error('Not used when saving a draft.'); } }, onStep);

@@ -3,9 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ListingCard } from '@/components/listing-card';
 import { PagedList } from '@/components/paged-list';
+import { ScreenTitle } from '@/components/screen';
 import { SearchPanel } from '@/components/search-panel';
-import { ThemedText } from '@/components/themed-text';
+import { ListingCardSkeleton } from '@/components/ui/parts';
 import { useListingFeed } from '@/hooks/use-listing-feed';
+import { useViewer } from '@/lib/viewer-provider';
 import type { ListingFilters } from '@/services/contracts';
 import { listingsVersion } from '@/services/listing-changes';
 import { emptySearch, hasPriceRange, isFiltered, toFilters, type SearchErrors, type SearchForm } from '@/services/listing-search';
@@ -18,6 +20,7 @@ export default function BrowseScreen() {
   const [applied, setApplied] = useState<ListingFilters>({});
   const [errors, setErrors] = useState<SearchErrors>({});
   const feed = useListingFeed(applied);
+  const guest = useViewer().viewer.kind === 'guest';
 
   // An owner who changed a listing (price, availability, archive) sees the new version when they come back here.
   const seenVersion = useRef(listingsVersion());
@@ -47,18 +50,20 @@ export default function BrowseScreen() {
 
   return (
     <PagedList
+      pageTitle="Places near UPV"
       feed={feed}
       grid
       deferOffscreenContent
-      noun={filtered ? 'matching listings' : 'listings'}
+      noun={filtered ? ['matching place', 'matching places'] : ['place', 'places']}
       renderItem={(item, loadCover) => <ListingCard listing={item} loadCover={loadCover} />}
+      placeholder={<><ListingCardSkeleton /><ListingCardSkeleton /></>}
       empty={filtered
-        ? { title: 'No listings match', body: 'Try another keyword or fewer filters.', action: { label: 'Clear search and filters', onPress: clear } }
-        : { title: 'No listings yet', body: 'Check back soon. Owners are still adding places.' }}
+        ? { icon: 'search', title: 'No places match', body: 'Try another keyword, a higher price limit, or fewer filters.', action: { label: 'Clear search and filters', onPress: clear } }
+        : { icon: 'home', title: 'No places listed yet', body: 'Check back soon. Owners are still adding places.' }}
       header={
         <>
-          <ThemedText type="subtitle" accessibilityRole="header">Find a place near UPV</ThemedText>
-          <ThemedText themeColor="textSecondary">Browse published bedspaces, rooms, and apartments. No account needed.</ThemedText>
+          <ScreenTitle title="Places near UPV"
+            subtitle={guest ? 'Bedspaces, rooms, and apartments. No account needed to browse.' : undefined} />
           <SearchPanel form={form} errors={errors} priceRangeActive={hasPriceRange(applied)}
             onChange={(patch) => setForm((current) => ({ ...current, ...patch }))} onClear={clear} />
         </>

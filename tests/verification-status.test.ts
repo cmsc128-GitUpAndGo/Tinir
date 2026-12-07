@@ -26,6 +26,14 @@ describe('email verification feedback (FR3, NFR12)', () => {
     expect(verificationStatus({ code: 'abc', state: 'verified' })).toEqual({ message: 'Your email is verified.', tone: 'success', needsNewEmail: false });
   });
 
+  it('tells a verified person who could not be signed in to log in, not to request another email', () => {
+    expect(verificationStatus({ code: 'abc', state: 'confirmed' })).toEqual({
+      message: 'Your email is verified. Log in to continue.',
+      tone: 'success',
+      needsNewEmail: false,
+    });
+  });
+
   it('explains a failed attempt and points to a new email', () => {
     const status = verificationStatus({ code: 'abc', state: 'failed' });
     expect(status.tone).toBe('error');

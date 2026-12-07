@@ -101,6 +101,24 @@ describe('registration and email verification (FR3)', () => {
     });
   }
 
+  it('confirms the address when the link is opened, even if the code is never exchanged', async () => {
+    const client = browser();
+    const email = address('student');
+    const pw = password();
+    created.add(email);
+    const signup = await client.auth.signUp({ email, password: pw, options: { data: { role: 'student', full_name: 'Fictional Student' }, emailRedirectTo: redirect } });
+    expect(signup.error).toBeNull();
+
+    // The verifier is lost (another tab cleared it), so this browser cannot exchange the code.
+    const callback = await follow(verifyLink((await mailsTo(email))[0]));
+    const lost = await browser().auth.exchangeCodeForSession(callback.searchParams.get('code')!);
+    expect(lost.error?.code).toBe('pkce_code_verifier_not_found');
+
+    // Logging in still works, which is what the callback tells the person to do.
+    const login = await browser().auth.signInWithPassword({ email, password: pw });
+    expect(login.error).toBeNull();
+  });
+
   it('enforces role rules on the server even when the form is bypassed', async () => {
     const cases: Record<string, unknown>[] = [
       { role: 'admin', full_name: 'Fictional Admin' },

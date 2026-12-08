@@ -34,6 +34,14 @@ describe('email verification feedback (FR3, NFR12)', () => {
     });
   });
 
+  it('asks someone to log in first when the app cannot tell whether the email was verified', () => {
+    const status = verificationStatus({ code: 'abc', state: 'unconfirmed' });
+    expect(status.tone).toBe('error');
+    expect(status.needsNewEmail).toBe(true);
+    expect(status.message).toContain('so log in');
+    expect(status.message).not.toMatch(/^Your email is verified/);
+  });
+
   it('explains a failed attempt and points to a new email', () => {
     const status = verificationStatus({ code: 'abc', state: 'failed' });
     expect(status.tone).toBe('error');

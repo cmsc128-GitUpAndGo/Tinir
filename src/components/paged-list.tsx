@@ -95,9 +95,16 @@ export function PagedList<T extends { id: string }>({
                 <Button variant="secondary" label="Try again" onPress={feed.retry} />
               </EmptyState>
             ) : showingResults ? (
-              <EmptyState icon={empty.icon} title={empty.title} body={empty.body}>
-                {empty.action ? <Button label={empty.action.label} onPress={empty.action.onPress} /> : null}
-              </EmptyState>
+              feed.hasMore ? (
+                <EmptyState icon={empty.icon} title={`No ${plural} shown yet`}
+                  body={`None of the loaded ${plural} match this view yet. Load more to check the next page.`}>
+                  <Button variant="secondary" label="Load more" onPress={feed.loadMore} disabled={revalidating} />
+                </EmptyState>
+              ) : (
+                <EmptyState icon={empty.icon} title={empty.title} body={empty.body}>
+                  {empty.action ? <Button label={empty.action.label} onPress={empty.action.onPress} /> : null}
+                </EmptyState>
+              )
             ) : placeholder ? (
               <View style={styles.placeholder} accessibilityLabel={`Loading ${plural}`} accessibilityLiveRegion="polite">{placeholder}</View>
             ) : (

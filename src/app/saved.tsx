@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { ListingCard } from '@/components/listing-card';
 import { PagedList } from '@/components/paged-list';
@@ -24,6 +24,14 @@ function SavedList() {
   const chrome = useChromeInsets();
   const { toast, show } = useToast(chrome.bottom);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  const prevStatus = useRef(feed.status);
+  useEffect(() => {
+    const prev = prevStatus.current;
+    prevStatus.current = feed.status;
+    if ((prev === 'refreshing' || prev === 'revalidating') && feed.status === 'ready') {
+      setRemoved(new Set());
+    }
+  }, [feed.status]);
   const items = feed.items.filter((item) => !removed.has(item.id));
 
   const mark = (id: string, gone: boolean) => setRemoved((current) => {

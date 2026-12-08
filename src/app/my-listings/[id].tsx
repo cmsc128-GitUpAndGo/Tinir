@@ -22,7 +22,7 @@ import { listings } from '@/services/backend';
 import type { ManagedListing, Photo } from '@/services/contracts';
 import { backendError } from '@/services/errors';
 import { markListingsChanged } from '@/services/listing-changes';
-import { PHOTO_MAX, photoProblem, toListingForm, validateDraft, validateListingDetails, type ListingErrors, type ListingForm } from '@/services/listing-form';
+import { PHOTO_MAX, photoProblem, toListingForm, validateDraft, validateListing, validateListingDetails, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
 import { media } from '@/services/media';
 import { findOwnListing } from '@/services/owner-listings';
 import { movePhoto } from '@/services/photo-order';
@@ -64,7 +64,11 @@ function EditListing({ id }: { id: string | undefined }) {
     return (
       <Screen pageTitle="Edit listing" width={FormWidth} header={header}>
         <EmptyState icon="error" title="Couldn’t load this listing" body={load.message}>
-          <Button variant="secondary" label="Try again" onPress={() => { setLoad({ status: 'loading' }); setAttempt((n) => n + 1); }} />
+          <Button variant="secondary" label="Try again" onPress={() => {
+            setLoad({ status: 'loading' });
+            setAttempt((n) => n + 1);
+            if (amenities.status === 'error') amenities.retry();
+          }} />
         </EmptyState>
       </Screen>
     );
@@ -76,23 +80,51 @@ function EditListing({ id }: { id: string | undefined }) {
       </Screen>
     );
   }
+  if (amenities.status === 'error') {
+    return (
+      <Screen pageTitle="Edit listing" width={FormWidth} header={header}>
+        <EmptyState icon="error" title="Couldn’t load amenities" body="Try again so your listing’s amenities stay intact when you save.">
+          <Button variant="secondary" label="Try again" onPress={amenities.retry} />
+        </EmptyState>
+      </Screen>
+    );
+  }
   const ids = Object.fromEntries(amenities.rows.map((row) => [row.name, row.id]));
-  return <Editor listing={load.listing} amenityIds={ids} onChange={(listing) => setLoad({ status: 'ready', listing })} />;
+  return (
+    <Editor
+      listing={load.listing}
+      amenities={amenities}
+      amenityIds={ids}
+      onChange={(update) =>
+        setLoad((prev) =>
+          prev.status === 'ready'
+            ? { status: 'ready', listing: typeof update === 'function' ? update(prev.listing) : update }
+            : prev,
+        )
+      }
+    />
+  );
 }
 
-function Editor({ listing, amenityIds, onChange }: {
-  listing: ManagedListing; amenityIds: Record<string, string>; onChange: (listing: ManagedListing) => void;
+type ListingUpdate = ManagedListing | ((current: ManagedListing) => ManagedListing);
+
+function Editor({ listing, amenities, amenityIds, onChange }: {
+  listing: ManagedListing;
+  amenities: ReturnType<typeof useAmenities>;
+  amenityIds: Record<string, string>;
+  onChange: (update: ListingUpdate) => void;
 }) {
+  const archived = listing.status === 'archived';
+  const draft = listing.status === 'draft';
   const chrome = useChromeInsets({ tabs: true });
-  const { toast, show } = useToast(chrome.bottom + 72);
+  const { toast, show } = useToast(chrome.bottom + (archived ? 0 : 72));
   const [form, setForm] = useState<ListingForm>(() => toListingForm(listing, amenityIds));
   const [errors, setErrors] = useState<ListingErrors>({});
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<'save' | 'publish' | 'archive' | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [archiving, setArchiving] = useState(false);
-  const archived = listing.status === 'archived';
-  const draft = listing.status === 'draft';
 
   const set = <K extends keyof ListingForm>(key: K, value: ListingForm[K]) => {
     setDirty(true);
@@ -106,7 +138,12 @@ function Editor({ listing, amenityIds, onChange }: {
    */
   const save = async (kind: 'save' | 'publish'): Promise<boolean> => {
     setError(null);
-    const checked = draft && kind === 'save' ? validateDraft(form, { existingPhotos: listing.photos.length }) : validateListingDetails(form);
+    const checked =
+      draft && kind === 'save'
+        ? validateDraft(form, { existingPhotos: listing.photos.length })
+        : draft && kind === 'publish'
+          ? validateListing(form, { existingPhotos: listing.photos.length })
+          : validateListingDetails(form);
     if (!checked.ok) { setErrors(checked.errors); setError('Some details need fixing. They’re marked below.'); return false; }
     try {
       onChange(await listings.update(listing.id, checked.input));
@@ -150,6 +187,7 @@ function Editor({ listing, amenityIds, onChange }: {
     }
   };
 
+  const actionsDisabled = Boolean(busy) || photoBusy;
   const fieldProps = { form, errors, set, busy: Boolean(busy) || archived };
   return (
     <View style={styles.flex}>
@@ -164,11 +202,11 @@ function Editor({ listing, amenityIds, onChange }: {
           <ActionBar>
             {draft ? (
               <>
-                <View style={styles.flex}><Button variant="secondary" label="Save draft" busy={busy === 'save'} disabled={Boolean(busy)} onPress={() => void run('save')} /></View>
-                <View style={styles.flex}><Button label="Publish" busy={busy === 'publish'} disabled={Boolean(busy)} onPress={() => void run('publish')} /></View>
+                <View style={styles.flex}><Button variant="secondary" label="Save draft" busy={busy === 'save'} disabled={actionsDisabled} onPress={() => void run('save')} /></View>
+                <View style={styles.flex}><Button label="Publish" busy={busy === 'publish'} disabled={actionsDisabled} onPress={() => void run('publish')} /></View>
               </>
             ) : (
-              <View style={styles.flex}><Button label={dirty ? 'Save changes' : 'Saved'} busy={busy === 'save'} disabled={Boolean(busy) || !dirty} onPress={() => void run('save')} /></View>
+              <View style={styles.flex}><Button label={dirty ? 'Save changes' : 'Saved'} busy={busy === 'save'} disabled={actionsDisabled || !dirty} onPress={() => void run('save')} /></View>
             )}
           </ActionBar>
         )}>
@@ -180,10 +218,21 @@ function Editor({ listing, amenityIds, onChange }: {
         {error ? <Notice tone="error">{error}</Notice> : null}
 
         <Section title="Price and availability"><PriceFields {...fieldProps} /></Section>
-        <Section title="About the place"><BasicsFields {...fieldProps} /></Section>
+        <Section title="About the place"><BasicsFields {...fieldProps} amenities={amenities} /></Section>
         <Section title="Location"><LocationFields {...fieldProps} /></Section>
         <Section title="Photos">
-          <StoredPhotos listing={listing} disabled={archived || Boolean(busy)} onChange={onChange} notify={(message) => show({ message })} />
+          <StoredPhotos
+            listing={listing}
+            archived={archived}
+            disabled={archived || Boolean(busy)}
+            error={errors.photos}
+            onBusyChange={setPhotoBusy}
+            onChange={(update) => {
+              onChange(update);
+              setErrors((current) => (current.photos ? { ...current, photos: undefined } : current));
+            }}
+            notify={(message) => show({ message })}
+          />
         </Section>
 
         {!archived ? (
@@ -191,7 +240,7 @@ function Editor({ listing, amenityIds, onChange }: {
             <ThemedText type="small" themeColor="textSecondary">
               This removes the listing for good. If it’s only full for now, turn off “Open for new tenants” instead.
             </ThemedText>
-            <Button variant="danger" icon="archive" label="Take down listing" disabled={Boolean(busy)} onPress={() => setArchiving(true)} />
+            <Button variant="danger" icon="archive" label="Take down listing" disabled={actionsDisabled} onPress={() => setArchiving(true)} />
           </Section>
         ) : null}
       </Screen>
@@ -214,43 +263,78 @@ function Editor({ listing, amenityIds, onChange }: {
 }
 
 /** Photos already stored on the listing: rearrange them, pick the cover, remove one, or add more up to the limit (FR10). */
-function StoredPhotos({ listing, disabled, onChange, notify }: {
-  listing: ManagedListing; disabled: boolean; onChange: (listing: ManagedListing) => void; notify: (message: string) => void;
+function StoredPhotos({ listing, archived, disabled, error, onBusyChange, onChange, notify }: {
+  listing: ManagedListing;
+  archived: boolean;
+  disabled: boolean;
+  error?: string;
+  onBusyChange: (busy: boolean) => void;
+  onChange: (update: ListingUpdate) => void;
+  notify: (message: string) => void;
 }) {
   const [uploading, setUploading] = useState<{ index: number; total: number } | null>(null);
   const [moving, setMoving] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const mutating = uploading !== null || moving || removingId !== null;
+  const controlsDisabled = disabled || mutating;
   const photos = [...listing.photos].sort((a, b) => a.sort_order - b.sort_order);
   const room = PHOTO_MAX - photos.length;
   // A published listing keeps at least one photo (FR9).
   const lastOne = listing.status === 'published' && photos.length <= 1;
 
+  useEffect(() => {
+    onBusyChange(mutating);
+  }, [mutating, onBusyChange]);
+
+  useEffect(() => () => { onBusyChange(false); }, [onBusyChange]);
+
   const move = async (from: number, to: number) => {
+    if (controlsDisabled) return;
     setMoving(true);
     try {
-      onChange(await listings.reorderPhotos(listing.id, movePhoto(photos, from, to).map((photo) => photo.id)));
+      const updated = await listings.reorderPhotos(listing.id, movePhoto(photos, from, to).map((photo) => photo.id));
+      onChange(updated);
       markListingsChanged();
       notify(to === 0 ? 'Cover photo changed' : 'Photo moved');
-    } catch (error) {
-      notify(`Couldn’t move the photo. ${backendError(error).error.message}`);
+    } catch (failure) {
+      notify(`Couldn’t move the photo. ${backendError(failure).error.message}`);
     } finally {
       setMoving(false);
     }
   };
 
   const remove = async (photo: Photo) => {
+    if (controlsDisabled) return;
+    setRemovingId(photo.id);
     try {
       await media.remove(listing.id, photo.id);
       // The server closes the gap, so the photos after it move up one place.
-      onChange({ ...listing, photos: photos.filter((p) => p.id !== photo.id).map((p, index) => ({ ...p, sort_order: index })) });
+      onChange((current) => {
+        const ordered = [...current.photos].sort((a, b) => a.sort_order - b.sort_order);
+        return {
+          ...current,
+          photos: ordered.filter((p) => p.id !== photo.id).map((p, index) => ({ ...p, sort_order: index })),
+        };
+      });
       markListingsChanged();
       notify('Photo removed');
-    } catch (error) {
-      notify(`Couldn’t remove the photo. ${backendError(error).error.message}`);
+    } catch (failure) {
+      notify(`Couldn’t remove the photo. ${backendError(failure).error.message}`);
+    } finally {
+      setRemovingId(null);
     }
   };
 
   const add = async () => {
-    const picked = await pickPhotos(room);
+    if (controlsDisabled) return;
+    let picked: PickedPhoto[];
+    try {
+      picked = await pickPhotos(room);
+    } catch {
+      notify('Couldn’t open your photos. Check photo access in settings and try again.');
+      return;
+    }
+    if (!picked.length) return;
     const usable = picked.filter((photo) => !photoProblem(photo));
     if (usable.length < picked.length) notify('Some photos were skipped. Use JPG, PNG, or WebP pictures under 5 MB.');
     const added: Photo[] = [];
@@ -258,15 +342,20 @@ function StoredPhotos({ listing, disabled, onChange, notify }: {
       setUploading({ index: index + 1, total: usable.length });
       try {
         const { id } = await media.upload(listing.id, photo.file ?? { uri: photo.uri, name: photo.name, type: photo.type });
-        added.push({ id, sort_order: photos.length + added.length });
-      } catch (error) {
-        notify(`A photo didn’t upload. ${backendError(error).error.message}`);
+        added.push({ id, sort_order: (photos.at(-1)?.sort_order ?? -1) + 1 + added.length });
+      } catch (failure) {
+        notify(`A photo didn’t upload. ${backendError(failure).error.message}`);
         break;
       }
     }
     setUploading(null);
     if (added.length) {
-      onChange({ ...listing, photos: [...listing.photos, ...added] });
+      onChange((current) => {
+        const lastOrder = [...current.photos].sort((a, b) => a.sort_order - b.sort_order).at(-1)?.sort_order ?? -1;
+        const appended = added.map((photo, index) => ({ ...photo, sort_order: lastOrder + 1 + index }));
+        return { ...current, photos: [...current.photos, ...appended] };
+      });
+      markListingsChanged();
       notify(added.length === 1 ? 'Photo added' : `${added.length} photos added`);
     }
   };
@@ -275,13 +364,14 @@ function StoredPhotos({ listing, disabled, onChange, notify }: {
     <View style={styles.group}>
       <View style={styles.grid}>
         {photos.map((photo, index) => (
-          <StoredPhoto key={photo.id} photo={photo} index={index} count={photos.length} disabled={disabled || uploading !== null || moving}
+          <StoredPhoto key={photo.id} photo={photo} index={index} count={photos.length} disabled={controlsDisabled}
             removable={!lastOne} onRemove={() => void remove(photo)}
-            onMove={listing.status === 'archived' || photos.length < 2 ? undefined : (to) => void move(index, to)} />
+            onMove={archived || photos.length < 2 ? undefined : (to) => void move(index, to)} />
         ))}
-        {room > 0 && !disabled ? <AddTile onPress={() => void add()} busy={uploading} /> : null}
+        {room > 0 && !archived ? <AddTile onPress={() => void add()} disabled={controlsDisabled} busy={uploading} /> : null}
       </View>
       {lastOne ? <ThemedText type="caption" themeColor="textSecondary">A published listing needs at least one photo. Add another before removing this one.</ThemedText> : null}
+      {error ? <ThemedText type="caption" themeColor="danger" accessibilityLiveRegion="polite">{error}</ThemedText> : null}
     </View>
   );
 }
@@ -295,9 +385,14 @@ function StoredPhoto({ photo, index, count, disabled, removable, onRemove, onMov
   const { url } = usePhotoUrl(photo.id);
   return (
     <View style={styles.cell}>
-      <View style={[styles.tile, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
-        {url ? <Image source={{ uri: url, cacheKey: `listing-photo-${photo.id}` }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150}
-          accessibilityLabel={`Photo ${index + 1}${index === 0 ? ', cover' : ''}`} /> : null}
+      <View style={[styles.tile, styles.tileCenter, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
+        {url ? (
+          <Image source={{ uri: url, cacheKey: `listing-photo-${photo.id}` }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150}
+            accessibilityIgnoresInvertColors
+            accessibilityLabel={`Photo ${index + 1}${index === 0 ? ', cover' : ''}`} />
+        ) : (
+          <Icon name="photo" size={24} color="textSecondary" />
+        )}
         {index === 0 ? <View style={styles.cover}><ThemedText type="caption" style={styles.coverText}>Cover</ThemedText></View> : null}
         {!disabled && removable ? (
           <View style={styles.remove}>
@@ -310,12 +405,12 @@ function StoredPhoto({ photo, index, count, disabled, removable, onRemove, onMov
   );
 }
 
-function AddTile({ onPress, busy }: { onPress: () => void; busy: { index: number; total: number } | null }) {
+function AddTile({ onPress, disabled, busy }: { onPress: () => void; disabled: boolean; busy: { index: number; total: number } | null }) {
   const theme = useTheme();
   return (
     <View style={styles.cell}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Add photos" disabled={busy !== null} onPress={onPress}
-        style={({ pressed }) => [styles.tile, styles.add, { borderColor: theme.border }, pressed && styles.pressed]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Add photos" disabled={disabled} onPress={onPress}
+        style={({ pressed }) => [styles.tile, styles.add, { borderColor: theme.border }, (pressed || disabled) && styles.pressed]}>
         {busy ? <ActivityIndicator accessibilityLabel={`Uploading photo ${busy.index} of ${busy.total}`} /> : <Icon name="photo" size={24} color="primary" />}
         <ThemedText type="caption" themeColor="primary" style={styles.bold}>{busy ? `${busy.index} of ${busy.total}` : 'Add photos'}</ThemedText>
       </Pressable>
@@ -341,6 +436,7 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   cell: { width: '31%', flexGrow: 1, maxWidth: 160, gap: Spacing.one },
   tile: { aspectRatio: 1, borderRadius: Radius.md, borderWidth: 1, overflow: 'hidden' },
+  tileCenter: { alignItems: 'center', justifyContent: 'center' },
   add: { borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: Spacing.one },
   cover: { position: 'absolute', left: 6, bottom: 6, backgroundColor: 'rgba(14,17,22,0.7)', borderRadius: 4, paddingHorizontal: 6 },
   coverText: { color: '#FFFFFF', fontWeight: 700 },

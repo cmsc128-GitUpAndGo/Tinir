@@ -3,37 +3,57 @@
  *
  * Auth confirms the address when the emailed link is opened, before it redirects here with a code. The code
  * exchange only signs this browser or device in. It can fail after a successful confirmation: another tab
- * holding an expired session clears every stored PKCE verifier, the flow state expires, or a second mount of
- * the callback reuses a spent code. In those cases the person is verified but signed out, and must be told to
- * log in rather than to request another email (which Auth would not send for a confirmed address).
+ * holding an expired session clears every stored PKCE verifier, the flow state expires, or the code was already
+ * spent. A failed exchange never proves who is signed in, so an existing session is not reported as this
+ * verification's sign-in.
+ *
+ * - `signed-in`: this exchange signed the verified account in, and it is still signed in.
+ * - `confirmed`: Auth recognized the code, so the address is verified, but nobody was signed in from it.
+ * - `unconfirmed`: the exchange failed in a way that cannot show whether Auth ever issued the code. The person
+ *   should try logging in, and request a new email only if login says the address is unverified.
  */
-export type VerificationOutcome = 'signed-in' | 'confirmed';
+export type VerificationOutcome = 'signed-in' | 'confirmed' | 'unconfirmed';
 
 interface VerificationAuth {
-  exchangeCodeForSession(code: string): Promise<{ error: { code?: string } | null }>;
-  getSession(): Promise<{ data: { session: unknown } }>;
+  exchangeCodeForSession(code: string): Promise<{ data: { user: { id: string } | null } | null; error: { code?: string } | null }>;
+  getSession(): Promise<{ data: { session: { user: { id: string } } | null } }>;
 }
 
-/** Auth errors that mean only the sign-in step failed; the link itself was accepted. */
-const SIGN_IN_ONLY = new Set(['pkce_code_verifier_not_found', 'flow_state_not_found', 'flow_state_expired', 'bad_code_verifier']);
+/** Auth found the flow state for this code, so it issued the code after confirming the address. */
+const RECOGNIZED = new Set(['flow_state_expired', 'bad_code_verifier']);
+/**
+ * Auth never checked the code (the verifier is checked on the device first), or does not know it: it may be
+ * spent, or it may never have been issued.
+ */
+const UNCHECKED = new Set(['pkce_code_verifier_not_found', 'flow_state_not_found']);
 
-const pending = new Map<string, Promise<VerificationOutcome>>();
+/** Exchanges still running, so a second mount of the callback waits for the same attempt. */
+const inFlight = new Map<string, Promise<VerificationOutcome>>();
+/** Codes this app run exchanged, with the account each one signed in. */
+const spent = new Map<string, string>();
 
-/** Exchanges a code once per page load, however often the callback screen mounts. */
+/** Exchanges a code once, however often the callback screen mounts; a failed attempt can be retried. */
 export function exchangeVerificationCode(auth: VerificationAuth, code: string): Promise<VerificationOutcome> {
-  const existing = pending.get(code);
+  const existing = inFlight.get(code);
   if (existing) return existing;
-  const attempt = exchange(auth, code);
-  pending.set(code, attempt);
-  // A network failure can be retried with the same code; a settled outcome stays cached.
-  attempt.catch(() => pending.delete(code));
+  const attempt = exchange(auth, code).finally(() => inFlight.delete(code));
+  inFlight.set(code, attempt);
   return attempt;
 }
 
 async function exchange(auth: VerificationAuth, code: string): Promise<VerificationOutcome> {
-  const { error } = await auth.exchangeCodeForSession(code);
-  if (!error) return 'signed-in';
-  if ((await auth.getSession().catch(() => null))?.data.session) return 'signed-in';
-  if (error.code && SIGN_IN_ONLY.has(error.code)) return 'confirmed';
+  const account = spent.get(code);
+  if (account) {
+    // Reopened after a successful exchange: verified, but signed in only while that same account still is.
+    const current = await auth.getSession().catch(() => null);
+    return current?.data.session?.user.id === account ? 'signed-in' : 'confirmed';
+  }
+  const { data, error } = await auth.exchangeCodeForSession(code);
+  if (!error) {
+    if (data?.user) spent.set(code, data.user.id);
+    return 'signed-in';
+  }
+  if (error.code && RECOGNIZED.has(error.code)) return 'confirmed';
+  if (error.code && UNCHECKED.has(error.code)) return 'unconfirmed';
   throw error;
 }

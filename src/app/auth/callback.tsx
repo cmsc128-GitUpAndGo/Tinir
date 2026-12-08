@@ -27,7 +27,7 @@ export default function VerificationCallback() {
     started.current = true;
     const url = new URL('tinir://auth/callback'); url.searchParams.set('code', code);
     void completeVerification(url.toString())
-      .then((outcome) => setState(outcome === 'signed-in' ? 'verified' : 'confirmed'))
+      .then((outcome) => setState(outcome === 'signed-in' ? 'verified' : outcome))
       .catch(() => setState('failed'));
   }, [code, error]);
   const { message, tone, needsNewEmail } = verificationStatus({ code, error, state });
@@ -41,8 +41,13 @@ export default function VerificationCallback() {
           <ThemedText themeColor="textSecondary">{message}</ThemedText>
         </View>
       ) : state === 'confirmed' ? (
-        <EmptyState icon="check" tone="success" title="Your email is verified" body="Log in to continue.">
+        <EmptyState icon="check" tone="success" title="Your email is verified" body={message}>
           <Button label="Log in" onPress={() => router.replace(withReturnPath('/auth/login', next))} />
+        </EmptyState>
+      ) : state === 'unconfirmed' ? (
+        <EmptyState icon="error" title="Log in to finish" body={message}>
+          <Button label="Log in" onPress={() => router.replace(withReturnPath('/auth/login', next))} />
+          <Button variant="secondary" label="Send a new link" onPress={() => router.replace('/auth/resend')} />
         </EmptyState>
       ) : tone === 'success' ? (
         <EmptyState icon="check" tone="success" title="Your email is verified"

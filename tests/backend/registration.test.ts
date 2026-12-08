@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { localStatus } from '../../scripts/backend/local-status.mjs';
 import { signupOutcome } from '../../src/services/registration';
 import { verificationRedirect } from '../../src/services/return-path';
+import { exchangeVerificationCode } from '../../src/services/verification';
 
 // FR3 end to end against local Auth and the captured-mail server. Every address is synthetic and removed afterwards.
 const status = localStatus();
@@ -101,6 +102,24 @@ describe('registration and email verification (FR3)', () => {
     });
   }
 
+  it('confirms the address when the link is opened, even if the code is never exchanged', async () => {
+    const client = browser();
+    const email = address('student');
+    const pw = password();
+    created.add(email);
+    const signup = await client.auth.signUp({ email, password: pw, options: { data: { role: 'student', full_name: 'Fictional Student' }, emailRedirectTo: redirect } });
+    expect(signup.error).toBeNull();
+
+    // The verifier is lost (another tab cleared it), so this browser cannot exchange the code.
+    const callback = await follow(verifyLink((await mailsTo(email))[0]));
+    const lost = await browser().auth.exchangeCodeForSession(callback.searchParams.get('code')!);
+    expect(lost.error?.code).toBe('pkce_code_verifier_not_found');
+
+    // Logging in still works, which is what the callback tells the person to do.
+    const login = await browser().auth.signInWithPassword({ email, password: pw });
+    expect(login.error).toBeNull();
+  });
+
   it('enforces role rules on the server even when the form is bypassed', async () => {
     const cases: Record<string, unknown>[] = [
       { role: 'admin', full_name: 'Fictional Admin' },
@@ -158,5 +177,14 @@ describe('registration and email verification (FR3)', () => {
       expect(target.searchParams.get('next')).toBe(listing);
       expect(target.searchParams.get('code')).toBeTruthy();
     }
+  });
+
+  it('reports an unknown verification code as unconfirmed when Auth returns flow_state_not_found', async () => {
+    const client = browser();
+    const email = address('unknown-code');
+    // Sign up so this browser holds a PKCE verifier and sends the bogus code to Auth instead of failing locally.
+    const { error } = await signUp(client, email, { role: 'student', full_name: 'Fictional Student' });
+    expect(error).toBeNull();
+    await expect(exchangeVerificationCode(client.auth, randomUUID())).resolves.toBe('unconfirmed');
   });
 });

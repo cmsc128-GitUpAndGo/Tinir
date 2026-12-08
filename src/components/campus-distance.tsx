@@ -1,7 +1,8 @@
-import { ActivityIndicator, Pressable } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 
 import { Fact } from '@/components/fact-grid';
 import { ThemedText } from '@/components/themed-text';
+import { TouchTarget } from '@/constants/theme';
 import { useCampusDistance } from '@/hooks/use-campus-distance';
 import { useViewer } from '@/lib/viewer-provider';
 import { distanceLabel, hasValidCoordinates } from '@/services/campus-distance';
@@ -26,7 +27,8 @@ function DistanceFact({ listingId }: { listingId: string }) {
   if (state.status === 'error') {
     return (
       <Fact label="to campus" value={(
-        <Pressable accessibilityRole="button" accessibilityLabel={`Couldn’t get the campus distance. ${state.message} Try again`} onPress={retry}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Couldn’t get the campus distance. ${state.message} Try again`}
+          onPress={retry} style={({ pressed }) => [styles.retry, pressed && styles.pressed]}>
           <ThemedText type="smallBold" themeColor="primary">Try again</ThemedText>
         </Pressable>
       )} />
@@ -36,3 +38,8 @@ function DistanceFact({ listingId }: { listingId: string }) {
   if (!first) return null;
   return <Fact value={distanceLabel(first.km)} label={`to ${first.campusName}, straight line`} />;
 }
+
+const styles = StyleSheet.create({
+  retry: { minHeight: TouchTarget, minWidth: TouchTarget, justifyContent: 'center', alignSelf: 'flex-start' },
+  pressed: { opacity: 0.7 },
+});

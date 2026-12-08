@@ -6,13 +6,13 @@ Covers issue #32. This is a code review of the guest, student, and property-owne
 
 | Area | Result |
 |---|---|
-| Navigation labels | Native and web tabs use the same five labels (Browse, Saved, My listings, Inquiries, Account). Each role sees only its own tabs. |
+| Navigation labels | Native and web tabs use the same five labels (Browse, Saved, Listings, Inquiries, Account). Guests see Browse, Saved (login prompt), and Account; students see Browse, Saved, Inquiries, and Account; owners see Browse, Listings, Inquiries, and Account. |
 | Wrong role or guest on a typed URL | Every protected screen uses the shared role gate, which gives the same three messages: log in, this page is not for your role, verify your email. |
 | Screen headings | Each tab screen and the role gate set the heading role on its title. |
-| Touch targets | No control sets a minimum height under 44 px. Buttons are 48 px. |
-| Icon-only and repeated controls | The photo gallery arrows and the photo picker actions carry spoken labels. |
-| Text size | Body, label, and button text styles start at 14 px. |
-| Form fields | Every text field has a visible label and shows its error under the field. |
+| Touch targets | Primary interactive controls and web top-bar tabs enforce `minHeight: 44` (`TouchTarget`); buttons are 48 px. |
+| Icon-only and repeated controls | The photo gallery arrows, photo picker actions, and contact rows carry spoken labels. |
+| Text size | Body, label, and button text styles start at 14 px (compact bottom-tab icon captions on web use 11 px). |
+| Form fields | Every text field has a visible label wired via `useId()` and shows its error under the field. |
 
 ## Wording fixed in this change
 
@@ -24,7 +24,7 @@ Covers issue #32. This is a code review of the guest, student, and property-owne
 
 ## Left as it is
 
-The Saved tab is labeled "Saved" and its screen is titled "Saved Properties". The PRD, requirements, and TRD all use "Saved Properties" as the feature name, so the title stays.
+The Saved tab and screen use the concise label "Saved" (matching the other single-word tabs while referring to the Saved Properties feature in the PRD, requirements, and TRD).
 
 ## Still to check by hand
 

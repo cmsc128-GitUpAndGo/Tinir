@@ -19,4 +19,14 @@ describe('movePhoto (FR9, FR10)', () => {
     expect(movePhoto(photos, 0, 1)).toEqual(['b', 'a']);
     expect(photos).toEqual(['a', 'b']);
   });
+
+  it('returns the original order unchanged for NaN or non-integer indices', () => {
+    const photos = ['a', 'b', 'c'];
+    expect(movePhoto(photos, Number.NaN, 1)).toEqual(['a', 'b', 'c']);
+    expect(movePhoto(photos, 0, Number.NaN)).toEqual(['a', 'b', 'c']);
+    expect(movePhoto(photos, 0.5, 2)).toEqual(['a', 'b', 'c']);
+    expect(movePhoto(photos, 0, 1.5)).toEqual(['a', 'b', 'c']);
+    expect(movePhoto(photos, Number.POSITIVE_INFINITY, 0)).toEqual(['a', 'b', 'c']);
+    expect(photos).toEqual(['a', 'b', 'c']);
+  });
 });

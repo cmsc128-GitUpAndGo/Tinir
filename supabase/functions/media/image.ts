@@ -7,13 +7,20 @@ export async function optimizeImage(bytes: Uint8Array, declaredType: string): Pr
   const webp = new TextDecoder().decode(bytes.slice(0, 4)) === 'RIFF' && new TextDecoder().decode(bytes.slice(8, 12)) === 'WEBP';
   const expected = png ? 'image/png' : jpeg ? 'image/jpeg' : webp ? 'image/webp' : null;
   if (!expected || expected !== declaredType || bytes.length > 5 * 1024 * 1024) throw new ImageError('Use a valid JPEG, PNG, or WebP image of 5 MB or less.');
-  ready ??= Deno.readFile(new URL('./magick.wasm', import.meta.url)).then((bytes) => initializeImageMagick(bytes)).then(() => {
-    ResourceLimits.memory = 96n * 1024n * 1024n;
-    ResourceLimits.maxMemoryRequest = 64n * 1024n * 1024n;
-    ResourceLimits.disk = 0n;
-    ResourceLimits.width = 6000n; ResourceLimits.height = 6000n;
-    ResourceLimits.listLength = 8n; ResourceLimits.time = 10n;
-  });
+  if (!ready) {
+    const attempt: Promise<void> = Deno.readFile(new URL('./magick.wasm', import.meta.url)).then((wasm) => initializeImageMagick(wasm)).then(() => {
+      ResourceLimits.memory = 96n * 1024n * 1024n;
+      ResourceLimits.maxMemoryRequest = 64n * 1024n * 1024n;
+      ResourceLimits.disk = 0n;
+      ResourceLimits.width = 6000n; ResourceLimits.height = 6000n;
+      ResourceLimits.listLength = 8n; ResourceLimits.time = 10n;
+    }).catch((error) => {
+      // Forget a failed load so the next upload tries again instead of failing until the worker restarts.
+      if (ready === attempt) ready = undefined;
+      throw error;
+    });
+    ready = attempt;
+  }
   await ready;
   try {
     const info = MagickImageInfo.create(bytes);

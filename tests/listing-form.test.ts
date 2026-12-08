@@ -78,8 +78,14 @@ describe('coordinates', () => {
     expect(parseCoordinates(' -10.5 122 ')).toEqual({ latitude: -10.5, longitude: 122 });
   });
 
-  it('rejects out-of-range, over-precise and malformed values', () => {
-    for (const text of ['', '91, 0', '0, 181', '10.1234567, 122', '10', '10, 20, 30', 'abc, def', '1e1, 2']) {
+  it('rounds 7+ decimal coordinates copied from map apps to 6 decimals', () => {
+    expect(parseCoordinates('10.6435126, 122.2285984')).toEqual({ latitude: 10.643513, longitude: 122.228598 });
+    expect(parseCoordinates('-10.12345678, 122.98765432')).toEqual({ latitude: -10.123457, longitude: 122.987654 });
+    expect(parseCoordinates('-0.0000001, 0.0000001')).toEqual({ latitude: 0, longitude: 0 });
+  });
+
+  it('rejects out-of-range and malformed values', () => {
+    for (const text of ['', '91, 0', '90.0000001, 0', '0, 181', '10', '10, 20, 30', 'abc, def', '1e1, 2']) {
       expect(parseCoordinates(text), text).toBeNull();
     }
   });
@@ -108,12 +114,19 @@ describe('map links (FR9)', () => {
     expect(parseLocation('https://www.google.com/maps/search/?api=1&query=10.6435,122.2285')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
     expect(parseLocation('https://maps.apple.com/?ll=10.6435,122.2285&q=Room')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
     expect(parseLocation('https://maps.google.com/?q=10.6435%2C122.2285')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
+    expect(parseLocation('https://maps.google.com/?q=10.6435,%20122.2285')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
+    expect(parseLocation('https://maps.google.com/?q=10.6435%2C+122.2285')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
+    expect(parseLocation('https://maps.google.com/?q=10.6435,+122.2285')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
+    expect(parseLocation('https://maps.google.com/?q=90.0000004%2C%20122.2285')).toBeNull();
+    expect(parseLocation('https://maps.google.com/?q=10.6435%2C%20-180.0000004')).toBeNull();
   });
 
   it('rejects short links, out-of-range pins and other text', () => {
     for (const text of ['https://maps.app.goo.gl/AbC123', 'https://maps.google.com/?q=95.1,122.2', 'Miagao', '']) {
       expect(parseLocation(text), text).toBeNull();
     }
+    expect(validateListing(form({ coordinates: 'https://maps.app.goo.gl/AbC123' })))
+      .toMatchObject({ ok: false, errors: { coordinates: expect.stringMatching(/maps\.app\.goo\.gl/) } });
   });
 
   it('accepts a pasted link in the form', () => {

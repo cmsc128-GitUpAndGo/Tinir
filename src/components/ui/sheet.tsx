@@ -1,11 +1,15 @@
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, type PressableProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { IconButton } from '@/components/form';
 import { FormWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+
+const SCRIM_WEB_PROPS = Platform.OS === 'web'
+  ? ({ tabIndex: -1, 'aria-hidden': true } as Partial<PressableProps>)
+  : undefined;
 
 /**
  * A bottom sheet for short tasks that belong to the screen under it: filters, a question, a confirmation.
@@ -19,9 +23,15 @@ export function Sheet({ visible, title, onClose, children, footer, busy }: {
   const close = () => { if (!busy) onClose(); };
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close} statusBarTranslucent>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.root}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close}
-          style={[StyleSheet.absoluteFill, { backgroundColor: theme.scrim }]} />
+      <KeyboardAvoidingView behavior={Platform.OS === 'web' ? undefined : Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.root}>
+        <Pressable
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          onPress={close}
+          style={[StyleSheet.absoluteFill, { backgroundColor: theme.scrim }]}
+          {...SCRIM_WEB_PROPS}
+        />
         <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: theme.background, paddingBottom: insets.bottom + Spacing.three }]}>
           <View style={[styles.grab, { backgroundColor: theme.border }]} />
           <View style={styles.head}>

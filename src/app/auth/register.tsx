@@ -62,6 +62,7 @@ export default function RegisterScreen() {
   }
 
   const owner = form.role === 'owner';
+  const registerParams = next ? { from: 'register', next: String(next) } : { from: 'register' };
   return (
     <AuthScreen title="Create an account" intro="Browse freely. An account lets students contact owners and owners post listings."
       back={back}>
@@ -92,7 +93,7 @@ export default function RegisterScreen() {
       <ThemedText type="caption" themeColor="textSecondary">
         We use your details to verify your account and connect students with owners. Owner contact details are shown
         only to logged-in users. By creating an account, you agree to the{' '}
-        <Link href="/auth/privacy"><ThemedText type="caption" themeColor="primary" style={styles.bold}>privacy notice and terms</ThemedText></Link>.
+        <Link href={{ pathname: '/auth/privacy', params: registerParams }}><ThemedText type="caption" themeColor="primary" style={styles.bold}>privacy notice and terms</ThemedText></Link>.
       </ThemedText>
       {formError ? <Notice tone="error">{formError}</Notice> : null}
       <Button label="Create account" onPress={submit} busy={busy} />
@@ -103,7 +104,7 @@ export default function RegisterScreen() {
         </ThemedText>
         <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
           Didn’t get a verification email?{' '}
-          <Link href="/auth/resend"><ThemedText type="linkPrimary">Resend it</ThemedText></Link>
+          <Link href={{ pathname: '/auth/resend', params: registerParams }}><ThemedText type="linkPrimary">Resend it</ThemedText></Link>
         </ThemedText>
       </View>
     </AuthScreen>

@@ -6,6 +6,7 @@ import { backendError, BackendError } from './errors';
 import { loginError, signOutDevice, validateLogin, type LoginForm } from './login';
 import { REGISTERED_MESSAGE, signupOutcome, validateRegistration, type RegistrationForm } from './registration';
 import { verificationRedirect } from './return-path';
+import { exchangeVerificationCode } from './verification';
 
 export type { LoginForm } from './login';
 export type { Registration, RegistrationForm } from './registration';
@@ -49,8 +50,14 @@ export async function resendVerification(email: string, next: Href | null = null
 }
 export async function completeVerification(url: string) {
   const parsed = new URL(url);
+  const hash = new URLSearchParams(parsed.hash.slice(1));
   const code = parsed.searchParams.get('code');
-  if (!code || parsed.searchParams.has('error')) throw new BackendError('INVALID_INPUT', 'This verification link is invalid or expired.');
-  const { error } = await getSupabase().auth.exchangeCodeForSession(code);
-  if (error) throw backendError(error);
+  if (!code || parsed.searchParams.has('error') || hash.has('error')) {
+    throw new BackendError('INVALID_INPUT', 'This verification link is invalid or expired.');
+  }
+  try {
+    return await exchangeVerificationCode(getSupabase().auth, code);
+  } catch (error) {
+    throw backendError(error);
+  }
 }

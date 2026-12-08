@@ -2,7 +2,7 @@
 
 Tinir uses the existing Expo client with Supabase Auth, PostgreSQL RPCs, Storage, and an image-processing Edge Function. This guide sets up an independent **local** stack; it does not provision a Supabase cloud project. Architecture and requirement mapping are in [TRD](TRD.md) and [REQUIREMENTS](REQUIREMENTS.md).
 
-Related work: [schema #5](https://github.com/cmsc128-GitUpAndGo/Tinir/issues/5), [architecture #6](https://github.com/cmsc128-GitUpAndGo/Tinir/issues/6), [setup #7](https://github.com/cmsc128-GitUpAndGo/Tinir/issues/7). Backend operations support the story issues; feature screens still need their own implementation/review.
+Related work: [schema #5](https://github.com/cmsc128-GitUpAndGo/Tinir/issues/5), [architecture #6](https://github.com/cmsc128-GitUpAndGo/Tinir/issues/6), [setup #7](https://github.com/cmsc128-GitUpAndGo/Tinir/issues/7). Backend operations support the Expo Router screens across FR1–FR14.
 
 ## Start locally
 
@@ -41,6 +41,8 @@ npm run backend:stop
 
 `backend:reset` **recreates Tinir’s local database**. Use it only when local data can be replaced. It never targets the other projects or a linked cloud database.
 
+A reset also deletes every local Auth account. Sign out on each device or browser, then register and verify again; the old session is rejected. A reset does not prepare the media function’s generated files (see [Troubleshooting photo uploads](#troubleshooting-photo-uploads)).
+
 ```bash
 npm run backend:reset
 npm run backend:types
@@ -54,6 +56,35 @@ npm run typecheck
 Integration tests refuse a target outside the Tinir local API port and create/remove their own synthetic users, listings, and reference points. Do not run them against a shared/production project. They exercise real RPC/Auth/Storage/media endpoints, not frontend screens. No real campus coordinates or semester dates are seeded.
 
 `npm run backend:functions` prepares the assets and serves the media function separately with hot reload. The usual `backend:start` already starts Edge Runtime. If changing import maps or the WASM dependency while it is running, restart Tinir’s Edge Runtime or restart the local stack.
+
+### Troubleshooting photo uploads
+
+Photo uploads go through the `media` Edge Function, which needs two generated files. Git ignores `supabase/functions/media/magick.wasm` and `supabase/functions/media/vendor/`. Only `scripts/backend/media-assets.mjs` creates them, and it runs as part of `npm run backend:start` and `npm run backend:functions`. Running `supabase start`, `supabase db reset`, or `npm run backend:reset` on its own does not create these files. After a fresh clone, or after `npm ci` updates `@supabase/supabase-js` or `@imagemagick/magick-wasm`, start the stack through the npm script:
+
+```bash
+npm run backend:stop
+npm run backend:start
+```
+
+For every 500 and 503, the app shows the same message: “Something went wrong. Check your internet connection and try again.” That message also appears when the device cannot reach the API at all. To find where an upload failed, read the response body in the browser’s network panel (web), or the Edge Runtime log (which logs PII-free status/code lines for 5xx responses as well as container/boot errors):
+
+| Status and `error.message` | Where it failed |
+|---|---|
+| 401 “Please log in.” | The app has no valid session, for example one from before a reset. Sign out, then register and verify again. |
+| 403 | The account is not a verified owner. |
+| 500 “The photo operation failed.” or “The photo could not be stored.” | A database RPC or the Storage write failed. |
+| 503 “Authentication is temporarily unavailable.” | The function could not reach Auth inside the local stack. |
+| 503 “The photo service is temporarily unavailable. Try again.” | An unexpected error inside the function. One possible cause during upload is a failed ImageMagick WASM load. The next upload retries initialization. Check that `magick.wasm` exists and is readable inside the runtime. The status and log entry alone do not identify the underlying exception. Photo reads do not load WASM. |
+| 503 or 5xx without an `error.code` | Edge Runtime is not running or failed before the function answered. Run `docker ps -a --filter name=supabase_edge_runtime_tinir`. If the container shows `Exited`, for example `Exited (255)`, restart the whole stack with `npm run backend:stop` and then `npm run backend:start`. If it exits again, `docker logs supabase_edge_runtime_tinir` shows why. |
+| No response | The device cannot reach `EXPO_PUBLIC_SUPABASE_URL`. Use `10.0.2.2` or the LAN address as described above, then restart Expo. |
+
+Watch the log while retrying an upload:
+
+```bash
+docker logs -f supabase_edge_runtime_tinir
+```
+
+Restarting the stack with `npm run backend:stop` and then `npm run backend:start` regenerates the function files and starts a fresh Edge Runtime container.
 
 ### Coexisting with the other local projects
 
@@ -70,7 +101,7 @@ Pass the project IDs from their Supabase config files. The helper rejects Tinir 
 
 ## Seed demo listings
 
-Guest browsing needs published listings, and listing creation has no screen yet. With the local stack running, seed fictional data:
+Guest browsing needs published listings for local testing and demos. With the local stack running, seed fictional data:
 
 ```bash
 npm run backend:seed-demo            # skips if demo data exists
@@ -84,13 +115,13 @@ It creates four confirmed owners on the reserved `demo.tinir.test` domain, 26 pu
 - `src/services/auth.ts`: register/login/logout/resend/PKCE code exchange. Login (`src/services/login.ts`) gives wrong passwords and unknown addresses one generic error; Auth only reports an unverified address after the password matches. Logout signs out this device only; `app_private.session_user()` makes protected RPCs reject the old token as soon as its session is gone. Registration returns a generic check-email message, including for an already-registered address or a repeat signup throttled by Auth's one-email-per-minute limit; confirmation is required for login and protected actions. Client validation (`src/services/registration.ts`) mirrors the server profile rules, which still reject signups that bypass the form.
 - `src/services/backend.ts`: typed listings, inquiries, bookmarks, reminders, current profile, campus reference and distance operations.
 - `src/services/media.ts`: processed upload, short-lived photo URL, and removal. Native upload accepts `{uri, name, type}`; web accepts a Blob.
-- `useSession()` exposes loading/current session through the root provider. This does not replace server authorization or implement the role screens.
+- `useSession()` exposes loading/current session through the root provider. Client checks shape navigation only; the database enforces role and ownership authorization independently.
 
 Amounts are integer **PHP centavos**. Discovery filters use the same units. Hidden amounts are absent from non-owner data; show “Contact owner for price” when `price_visible` is false. Backend errors expose `.error.code`, `.error.message`, and optional `.error.fields`; do not display raw provider/SQL errors.
 
-Owner flow: create internal draft → upload at least one photo → publish → edit/availability/archive. Uploads accept JPEG/PNG/WebP at most 5 MiB and 8 million pixels, re-encode to metadata-free WebP, and enforce ten slots. Deleted/expired photo metadata queues object keys durably. Uploads retry up to 50 queued removals for that listing, acknowledging them only after Storage succeeds. With no later upload, an operator must process `app_private.photo_cleanup` through the server-only `tinir_media` cleanup/cleanup_done operations; keys remain private and retryable. Signed photo URLs expire after 60 seconds and must be refreshed; cached URLs may work until that expiry after archiving.
+Owner flow: save as draft (optional) → upload 1–10 photos (and reorder / pick cover via `reorder_photos`) → publish → edit/availability/archive. Uploads accept JPEG/PNG/WebP at most 5 MiB and 8 million pixels, re-encode to metadata-free WebP, and enforce ten slots. Archived listings reject photo uploads, reorders, and deletions. Deleted/expired photo metadata queues object keys durably. Uploads retry up to 50 queued removals for that listing, acknowledging them only after Storage succeeds. With no later upload, an operator must process `app_private.photo_cleanup` through the server-only `tinir_media` cleanup/cleanup_done operations; keys remain private and retryable. Signed photo URLs expire after 60 seconds and must be refreshed; cached URLs may work until that expiry after archiving.
 
-Verification callback: native `tinir://auth/callback`, web `/auth/callback`. PKCE confirmation must finish in the browser/device that initiated signup. On web it can open a new tab: only the temporary PKCE verifier is shared through localStorage; session tokens remain in per-tab sessionStorage. Test emails are captured locally; successful local verification does not prove hosted SMTP or handset delivery.
+Verification callback: native `tinir://auth/callback`, web `/auth/callback`. PKCE confirmation must finish in the browser/device that initiated signup. On web it can open a new tab: only the temporary PKCE verifier is shared through localStorage; session tokens remain in per-tab sessionStorage. Auth confirms the address as soon as the link is opened. If the code exchange then fails after Auth recognized the code (the flow state expired or the verifier did not match), the callback says the email is verified and asks the person to log in. If the verifier is gone from this device (for example, another tab with an expired session cleared it) or Auth does not know the code, the app cannot tell whether the address was verified: the callback asks the person to log in first and to request a new link only if login says the email is unverified. A failed exchange never reports an existing session as signed in, and reopening a used link reports signed in only while the account it signed in still is. Test emails are captured locally; successful local verification does not prove hosted SMTP or handset delivery.
 
 ### Credentials and transport (NFR3, NFR4)
 

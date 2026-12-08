@@ -110,6 +110,7 @@ Deno.serve(async (req) => {
       if (actorId) await cleanup(actorId, reserved.listing_id).catch(() => undefined);
     }
     const failure = error instanceof Failure ? error : error instanceof ImageError ? new Failure('INVALID_INPUT', error.message) : new Failure('REQUEST_FAILED', 'The photo service is temporarily unavailable. Try again.', 503);
+    if (failure.status >= 500) console.error('media', failure.status, failure.code);
     return Response.json({ error: { code: failure.code, message: failure.message } }, { headers, status: failure.status });
   }
 });

@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Modal, Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance,
 } from 'react-native';
@@ -40,7 +40,7 @@ export function PhotoGallery({ photos, title, overlay, height = 280 }: { photos:
     <>
       <Pager photos={ordered} title={title} height={height} onOpen={setViewer} overlay={overlay} />
       <Modal visible={viewer !== null} animationType="fade" onRequestClose={() => setViewer(null)} statusBarTranslucent>
-        <FullScreen photos={ordered} title={title} start={viewer ?? 0} onClose={() => setViewer(null)} />
+        {viewer !== null ? <FullScreen key={viewer} photos={ordered} title={title} start={viewer} onClose={() => setViewer(null)} /> : null}
       </Modal>
     </>
   );
@@ -55,9 +55,15 @@ function Pager({ photos, title, height, onOpen, overlay, start = 0, fill }: {
   const [width, setWidth] = useState(0);
   const [index, setIndex] = useState(start);
   const [reached, setReached] = useState(start);
+  const indexRef = useRef(start);
+
+  useEffect(() => {
+    indexRef.current = index;
+  }, [index]);
 
   const show = (next: number, animated = true) => {
     const clamped = Math.max(0, Math.min(photos.length - 1, next));
+    indexRef.current = clamped;
     setIndex(clamped);
     setReached((value) => Math.max(value, clamped));
     scroller.current?.scrollTo({ x: clamped * width, animated });
@@ -66,6 +72,7 @@ function Pager({ photos, title, height, onOpen, overlay, start = 0, fill }: {
     if (!width) return;
     const current = Math.round(event.nativeEvent.contentOffset.x / width);
     if (current !== index && current >= 0 && current < photos.length) {
+      indexRef.current = current;
       setIndex(current);
       setReached((value) => Math.max(value, current));
     }
@@ -76,7 +83,9 @@ function Pager({ photos, title, height, onOpen, overlay, start = 0, fill }: {
       onLayout={(event) => {
         const next = event.nativeEvent.layout.width;
         setWidth(next);
-        if (start) requestAnimationFrame(() => scroller.current?.scrollTo({ x: start * next, animated: false }));
+        if (next > 0) {
+          requestAnimationFrame(() => scroller.current?.scrollTo({ x: indexRef.current * next, animated: false }));
+        }
       }}>
       <ScrollView
         ref={scroller}

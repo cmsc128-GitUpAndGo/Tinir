@@ -52,17 +52,19 @@ export const emptyListing: ListingForm = {
   priceVisible: false, price: '', pricePeriod: 'monthly', slots: '', availability: 'available', amenityIds: [], photos: [],
 };
 
-const DEGREES = /^[-+]?\d{1,3}(\.\d{1,6})?$/;
+const DEGREES = /^[-+]?\d{1,3}(\.\d+)?$/;
 
 /**
- * Parses "10.6435, 122.2285" (or space-separated) into decimal degrees with at most six decimals, the
+ * Parses "10.6435, 122.2285" (or space-separated) into decimal degrees, rounded to six decimals, the
  * precision the server stores. Returns null when the text is not a valid pair.
  */
 export function parseCoordinates(text: string): { latitude: number; longitude: number } | null {
   const parts = text.trim().split(/\s*[,\s]\s*/).filter(Boolean);
   if (parts.length !== 2 || !parts.every((part) => DEGREES.test(part))) return null;
-  const [latitude, longitude] = parts.map(Number);
-  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  const [rawLatitude, rawLongitude] = parts.map(Number);
+  if (Math.abs(rawLatitude) > 90 || Math.abs(rawLongitude) > 180) return null;
+  const latitude = Math.round(rawLatitude * 1e6) / 1e6 || 0;
+  const longitude = Math.round(rawLongitude * 1e6) / 1e6 || 0;
   return { latitude, longitude };
 }
 
@@ -75,7 +77,7 @@ export function formatCoordinates(point: { latitude: number; longitude: number }
 const LINK_PATTERNS = [
   /!3d(-?\d{1,3}\.\d+)!4d(-?\d{1,3}\.\d+)/,
   /@(-?\d{1,3}\.\d+),(-?\d{1,3}\.\d+)/,
-  /[?&](?:q|query|ll|sll|center|destination)=(-?\d{1,3}\.\d+)(?:,|%2C)\s*(-?\d{1,3}\.\d+)/i,
+  /[?&](?:q|query|ll|sll|center|destination)=(-?\d{1,3}\.\d+)(?:,|%2C)(?:\s|%20|\+)*(-?\d{1,3}\.\d+)/i,
 ];
 
 /**
@@ -89,9 +91,8 @@ export function parseLocation(text: string): { latitude: number; longitude: numb
   for (const pattern of LINK_PATTERNS) {
     const match = text.match(pattern);
     if (!match) continue;
-    const latitude = Math.round(Number(match[1]) * 1e6) / 1e6;
-    const longitude = Math.round(Number(match[2]) * 1e6) / 1e6;
-    if (Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180) return { latitude, longitude };
+    const point = parseCoordinates(`${match[1]}, ${match[2]}`);
+    if (point) return point;
   }
   return null;
 }
@@ -156,7 +157,7 @@ function check(form: ListingForm, { draft, photos, existingPhotos = 0 }: CheckOp
   const point = parseLocation(form.coordinates);
   if (!form.coordinates.trim()) {
     if (!draft) errors.coordinates = 'Add the pin so students can find the place.';
-  } else if (!point) errors.coordinates = 'We couldn’t find a pin in that. Paste the full Google Maps link, or use your current location.';
+  } else if (!point) errors.coordinates = 'We couldn’t find a pin in that. Paste coordinates (like 10.6435, 122.2285), a full Google Maps link (not a short maps.app.goo.gl link), or use your current location.';
   else if (!draft && !form.coordinatesConfirmed) errors.coordinatesConfirmed = 'Check the pin on the map, then confirm it.';
 
   // A hidden price may be left blank. An entered amount is kept for the owner only (FR6, FR9).

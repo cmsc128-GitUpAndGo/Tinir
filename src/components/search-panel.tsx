@@ -7,27 +7,38 @@ import { ThemedText } from '@/components/themed-text';
 import { Sheet } from '@/components/ui/sheet';
 import { Spacing } from '@/constants/theme';
 import { useAmenities } from '@/hooks/use-amenities';
-import type { PropertyType } from '@/services/contracts';
-import { propertyTypeLabel } from '@/services/listing-format';
-import { activeFilterCount, KEYWORD_MAX, priceRangeLabel, type SearchErrors, type SearchForm } from '@/services/listing-search';
+import type { ListingFilters, PropertyType } from '@/services/contracts';
+import { formatPeso, propertyTypeLabel } from '@/services/listing-format';
+import { hasPriceRange, KEYWORD_MAX, type SearchErrors, type SearchForm } from '@/services/listing-search';
 
 const TYPES: PropertyType[] = ['bedspace', 'room', 'apartment'];
+
+function appliedPriceLabel(filters: ListingFilters): string | null {
+  const min = filters.min_price !== undefined ? formatPeso(filters.min_price) : null;
+  const max = filters.max_price !== undefined ? formatPeso(filters.max_price) : null;
+  if (min && max) return `${min}–${max}`;
+  if (min) return `From ${min}`;
+  if (max) return `Up to ${max}`;
+  return null;
+}
 
 /**
  * Keyword search plus type, price and amenity filters for Browse (FR12). Filters live in a sheet so the feed
  * stays in view on 360px phones (NFR2); the ones in use show as chips that remove themselves when tapped.
  */
-export function SearchPanel({ form, errors, priceRangeActive, onChange, onClear }: {
+export function SearchPanel({ form, applied, errors, onChange, onClearFilters }: {
   form: SearchForm;
+  /** Currently applied server filters, so active chips and badge count never show invalid or unapplied filters. */
+  applied: ListingFilters;
   errors: SearchErrors;
-  /** True once a valid price range is applied, so hidden-price listings are being left out. */
-  priceRangeActive: boolean;
   onChange: (patch: Partial<SearchForm>) => void;
-  onClear: () => void;
+  onClearFilters: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const count = activeFilterCount(form);
-  const price = priceRangeLabel(form);
+  const priceRangeActive = hasPriceRange(applied);
+  const price = appliedPriceLabel(applied);
+  const count = (applied.type ? 1 : 0) + (priceRangeActive ? 1 : 0) + (applied.amenities?.length ?? 0);
+  const hasFormFilters = Boolean(form.type || form.minPrice.trim() || form.maxPrice.trim() || form.amenities.length);
   const toggleAmenity = (name: string) =>
     onChange({ amenities: form.amenities.includes(name) ? form.amenities.filter((a) => a !== name) : [...form.amenities, name] });
 
@@ -40,11 +51,11 @@ export function SearchPanel({ form, errors, priceRangeActive, onChange, onClear 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
         <FilterChip role="button" icon="filters" label={count ? `Filters · ${count}` : 'Filters'} selected={false}
           accessibilityLabel={count ? `Filters, ${count} on` : 'Filters'} onPress={() => setOpen(true)} />
-        {form.type ? <FilterChip removable selected label={propertyTypeLabel(form.type)} onPress={() => onChange({ type: null })} /> : null}
+        {applied.type ? <FilterChip removable selected label={propertyTypeLabel(applied.type)} onPress={() => onChange({ type: null })} /> : null}
         {price ? <FilterChip removable selected label={price} onPress={() => onChange({ minPrice: '', maxPrice: '' })} /> : null}
-        {form.amenities.map((name) => <FilterChip key={name} removable selected label={name} onPress={() => toggleAmenity(name)} />)}
+        {(applied.amenities ?? []).map((name) => <FilterChip key={name} removable selected label={name} onPress={() => toggleAmenity(name)} />)}
         {count > 1 ? (
-          <Pressable accessibilityRole="button" onPress={onClear} style={styles.clear} hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={onClearFilters} style={styles.clear} hitSlop={8}>
             <ThemedText type="linkPrimary">Clear all</ThemedText>
           </Pressable>
         ) : null}
@@ -60,7 +71,7 @@ export function SearchPanel({ form, errors, priceRangeActive, onChange, onClear 
       <Sheet visible={open} title="Filters" onClose={() => setOpen(false)}
         footer={(
           <>
-            <View style={styles.flex}><Button variant="secondary" label="Clear all" onPress={onClear} disabled={!count} /></View>
+            <View style={styles.flex}><Button variant="secondary" label="Clear all" onPress={onClearFilters} disabled={!hasFormFilters} /></View>
             <View style={styles.flex}><Button label="Show places" onPress={() => setOpen(false)} /></View>
           </>
         )}>

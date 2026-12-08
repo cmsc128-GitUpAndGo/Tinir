@@ -1,6 +1,6 @@
 import { Link, Redirect, router, useLocalSearchParams, type Href } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { AuthScreen } from '@/components/auth-screen';
 import { Button, Notice, TextField } from '@/components/form';
@@ -8,6 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useResendVerification } from '@/hooks/use-resend-verification';
 import { useSession } from '@/lib/supabase/session-provider';
+import { useViewer } from '@/lib/viewer-provider';
 import { login, type LoginForm } from '@/services/auth';
 import { currentProfile } from '@/services/backend';
 import { backendError } from '@/services/errors';
@@ -24,6 +25,7 @@ async function homeFor(): Promise<Href> {
 
 export default function LoginScreen() {
   const { session, loading } = useSession();
+  const { viewer } = useViewer();
   // A guest sent here from a listing (FR2) returns to that listing; nothing is sent on their behalf.
   const next = returnPath(useLocalSearchParams<{ next?: string }>().next);
   const [form, setForm] = useState(empty);
@@ -63,7 +65,19 @@ export default function LoginScreen() {
   };
 
   // Someone already logged in (for example after a verification link) goes straight on.
-  if (!loading && session && !busy && !leaving) return <Redirect href={next ?? '/'} />;
+  if (!loading && session && !busy && !leaving) {
+    if (viewer.kind === 'loading') {
+      return (
+        <AuthScreen title="Log in" back={null} hideTitle>
+          <View style={styles.pending} accessibilityLiveRegion="polite">
+            <ActivityIndicator accessibilityLabel="Loading your account" />
+          </View>
+        </AuthScreen>
+      );
+    }
+    const home: Href = viewer.kind === 'member' && viewer.profile.role === 'owner' ? '/my-listings' : '/';
+    return <Redirect href={next ?? home} />;
+  }
 
   return (
     <AuthScreen title="Log in" intro="Save places, ask owners questions, and track your inquiries."
@@ -96,4 +110,5 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   group: { gap: Spacing.three },
   center: { textAlign: 'center' },
+  pending: { alignItems: 'center', paddingVertical: Spacing.six },
 });

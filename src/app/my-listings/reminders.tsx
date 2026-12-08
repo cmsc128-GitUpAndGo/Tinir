@@ -113,7 +113,10 @@ function ReminderRow({ reminder, busy, onConfirm }: { reminder: Reminder; busy: 
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, minWidth: 0, gap: 2 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, paddingVertical: Spacing.three, borderBottomWidth: StyleSheet.hairlineWidth },
-  actions: { flexDirection: 'row', gap: Spacing.two },
+  flex: { flexGrow: 1, flexShrink: 1, minWidth: 160, gap: 2 },
+  row: {
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
+    rowGap: Spacing.two, columnGap: Spacing.three, paddingVertical: Spacing.three, borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
 });

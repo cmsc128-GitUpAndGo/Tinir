@@ -1,5 +1,8 @@
-import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Switch, TextInput, View, type TextInputProps } from 'react-native';
+import { useId, useState, type ReactNode } from 'react';
+import {
+  ActivityIndicator, Platform, Pressable, StyleSheet, Switch, TextInput, View,
+  type SwitchProps, type TextInputProps,
+} from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Icon, type IconName } from '@/components/ui/icon';
@@ -21,6 +24,7 @@ type FieldProps = Omit<TextInputProps, 'style'> & {
 
 export function TextField({ label, error, hint, optional, secret, icon, hideLabel, ...input }: FieldProps) {
   const theme = useTheme();
+  const labelId = useId();
   const [hidden, setHidden] = useState(true);
   const [focused, setFocused] = useState(false);
   const describedBy = error ?? hint;
@@ -28,7 +32,7 @@ export function TextField({ label, error, hint, optional, secret, icon, hideLabe
   return (
     <View style={styles.field}>
       {!hideLabel && (
-        <ThemedText type="smallBold" nativeID={`${label}-label`}>
+        <ThemedText type="smallBold" nativeID={labelId}>
           {label}
           {optional ? <ThemedText type="small" themeColor="textSecondary"> (optional)</ThemedText> : null}
         </ThemedText>
@@ -38,7 +42,7 @@ export function TextField({ label, error, hint, optional, secret, icon, hideLabe
         <TextInput
           {...input}
           accessibilityLabel={label}
-          accessibilityLabelledBy={hideLabel ? undefined : `${label}-label`}
+          accessibilityLabelledBy={hideLabel ? undefined : labelId}
           accessibilityHint={describedBy}
           aria-invalid={Boolean(error)}
           secureTextEntry={secret ? hidden : input.secureTextEntry}
@@ -104,10 +108,11 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
   label: string; options: { value: T; label: string }[]; value: T; onChange: (value: T) => void; disabled?: boolean;
 }) {
   const theme = useTheme();
+  const groupId = useId();
   return (
     <View style={styles.field}>
-      <ThemedText type="smallBold" nativeID={`${label}-segmented`}>{label}</ThemedText>
-      <View accessibilityRole="radiogroup" accessibilityLabel={label}
+      <ThemedText type="smallBold" nativeID={groupId}>{label}</ThemedText>
+      <View accessibilityRole="radiogroup" accessibilityLabel={label} accessibilityLabelledBy={groupId}
         style={[styles.segmented, { backgroundColor: theme.backgroundElement }]}>
         {options.map((option) => {
           const on = option.value === value;
@@ -150,6 +155,10 @@ export function Tabs<T extends string>({ label, options, value, onChange }: {
   );
 }
 
+const TOGGLE_SWITCH_WEB_PROPS = Platform.OS === 'web'
+  ? ({ activeThumbColor: '#FFFFFF', tabIndex: -1, 'aria-hidden': true } as Partial<SwitchProps>)
+  : undefined;
+
 /** An on/off setting with its label and a short explanation, such as "Open for new tenants". */
 export function ToggleRow({ label, description, value, onChange, disabled }: {
   label: string; description?: string; value: boolean; onChange: (value: boolean) => void; disabled?: boolean;
@@ -163,8 +172,10 @@ export function ToggleRow({ label, description, value, onChange, disabled }: {
         <ThemedText type="smallBold">{label}</ThemedText>
         {description ? <ThemedText type="caption" themeColor="textSecondary">{description}</ThemedText> : null}
       </View>
-      <Switch value={value} onValueChange={onChange} disabled={disabled} importantForAccessibility="no-hide-descendants"
-        trackColor={{ true: theme.success, false: theme.backgroundSelected }} thumbColor="#FFFFFF" />
+      <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+        <Switch value={value} disabled={disabled} accessible={false} importantForAccessibility="no-hide-descendants"
+          trackColor={{ true: theme.success, false: theme.backgroundSelected }} thumbColor="#FFFFFF" {...TOGGLE_SWITCH_WEB_PROPS} />
+      </View>
     </Pressable>
   );
 }
@@ -248,8 +259,8 @@ export function Notice({ tone = 'info', title, children }: { tone?: 'info' | 'er
   const iconColor = tone === 'error' ? 'danger' : tone === 'success' ? 'success' : tone === 'warning' ? 'warning' : 'primary';
   return (
     <View
-      accessibilityLiveRegion="polite"
       accessibilityRole={tone === 'error' ? 'alert' : undefined}
+      accessibilityLiveRegion={tone === 'error' ? undefined : 'polite'}
       style={[styles.notice, { backgroundColor: tone === 'info' ? theme.tint : theme.backgroundElement }]}>
       <Icon name={NOTICE_ICON[tone]} size={18} color={iconColor} style={styles.noticeIcon} />
       <View style={styles.noticeBody}>

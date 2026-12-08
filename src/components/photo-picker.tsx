@@ -1,12 +1,12 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { IconButton } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { Icon } from '@/components/ui/icon';
-import { Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing, TouchTarget } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { PHOTO_MAX, photoProblem, type PickedPhoto } from '@/services/listing-form';
 import { movePhoto } from '@/services/photo-order';
@@ -55,9 +55,18 @@ export function PhotoPicker({ photos, onChange, error, status, disabled, max = P
   max?: number;
 }) {
   const theme = useTheme();
+  const [pickError, setPickError] = useState<string | null>(null);
   const room = max - photos.length;
 
-  const pick = async () => onChange([...photos, ...await pickPhotos(room)]);
+  const pick = async () => {
+    setPickError(null);
+    try {
+      const picked = await pickPhotos(room);
+      if (picked.length) onChange([...photos, ...picked]);
+    } catch {
+      setPickError('Couldn’t open your photos. Check photo access in settings and try again.');
+    }
+  };
   const move = (from: number, to: number) => onChange(movePhoto(photos, from, to));
 
   return (
@@ -97,6 +106,7 @@ export function PhotoPicker({ photos, onChange, error, status, disabled, max = P
         ) : null}
       </View>
       {room <= 0 ? <ThemedText type="caption" themeColor="textSecondary">You’ve added the maximum of {PHOTO_MAX} photos.</ThemedText> : null}
+      {pickError ? <ThemedText type="caption" themeColor="danger" accessibilityLiveRegion="polite">{pickError}</ThemedText> : null}
       {error ? <ThemedText type="caption" themeColor="danger" accessibilityLiveRegion="polite">{error}</ThemedText> : null}
     </View>
   );
@@ -109,6 +119,9 @@ export function PhotoPicker({ photos, onChange, error, status, disabled, max = P
 export function PhotoMoves({ index, count, disabled, onMove, status }: {
   index: number; count: number; disabled?: boolean; onMove: (to: number) => void; status?: ReactNode;
 }) {
+  if (count < 2) {
+    return status ? <View style={styles.statusOnly}>{status}</View> : null;
+  }
   return (
     <View style={styles.controls}>
       <View style={styles.moves}>
@@ -129,8 +142,9 @@ export function PhotoMoves({ index, count, disabled, onMove, status }: {
 }
 
 const styles = StyleSheet.create({
-  controls: { gap: 0 },
-  makeCover: { minHeight: 32, alignItems: 'center', justifyContent: 'center' },
+  controls: { gap: Spacing.two },
+  statusOnly: { alignItems: 'center', paddingTop: Spacing.one },
+  makeCover: { minHeight: TouchTarget, alignItems: 'center', justifyContent: 'center' },
   group: { gap: Spacing.two },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   cell: { width: '31%', flexGrow: 1, maxWidth: 160, gap: Spacing.one },

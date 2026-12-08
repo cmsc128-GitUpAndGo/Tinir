@@ -50,3 +50,6 @@ backups/
 coverage/
 supabase/functions/media/magick.wasm
 supabase/functions/media/vendor/
+
+# local editor account config
+.vscode/github-accounts.json

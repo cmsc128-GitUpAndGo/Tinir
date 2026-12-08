@@ -66,7 +66,12 @@ async function storeDraft(
       await api.removePhoto(draftId, photoId);
       delete progress.uploaded[key];
     } catch (error) {
-      return fail('photos', `A removed photo couldn’t be taken off the draft. ${backendError(error).error.message}`);
+      const failure = backendError(error).error;
+      if (failure.code === 'NOT_FOUND') {
+        delete progress.uploaded[key];
+        continue;
+      }
+      return fail('photos', `A removed photo couldn’t be taken off the draft. ${failure.message}`);
     }
   }
 

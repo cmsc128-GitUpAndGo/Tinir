@@ -91,6 +91,19 @@ describe('publishing a new listing (FR9)', () => {
     expect(calls.upload).not.toHaveBeenCalled();
   });
 
+  it('recovers when removing a dropped photo returns NOT_FOUND so retries do not deadlock', async () => {
+    const calls = api({
+      removePhoto: vi.fn(async () => { throw new BackendError('NOT_FOUND', 'Photo not found.'); }),
+    });
+    const previous = { draftId: 'draft-1', uploaded: { a: 'stored-a', gone: 'stored-gone' } };
+    const result = await publishListing(input, [photo('a'), photo('b')], previous, calls);
+    expect(calls.removePhoto).toHaveBeenCalledWith('draft-1', 'stored-gone');
+    expect(vi.mocked(calls.upload).mock.calls.map(([, p]) => p.key)).toEqual(['b']);
+    expect(calls.reorderPhotos).toHaveBeenCalledWith('draft-1', ['stored-a', 'stored-b']);
+    expect(result).toMatchObject({ status: 'published', progress: { draftId: 'draft-1', uploaded: { a: 'stored-a', b: 'stored-b' } } });
+    expect(result.progress.uploaded).not.toHaveProperty('gone');
+  });
+
   it('keeps the draft and its photos when publishing fails', async () => {
     const calls = api({ publish: vi.fn(async () => { throw new BackendError('INVALID_INPUT', 'Upload at least one photo before publishing.'); }) });
     const result = await publishListing(input, [photo('a')], initialProgress, calls);

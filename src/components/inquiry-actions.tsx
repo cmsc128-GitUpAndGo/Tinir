@@ -6,6 +6,7 @@ import { Button, TextField } from '@/components/form';
 import { ActionBar } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Sheet } from '@/components/ui/sheet';
+import { Spacing } from '@/constants/theme';
 import { useViewer } from '@/lib/viewer-provider';
 import { inquiries } from '@/services/backend';
 import type { Listing } from '@/services/contracts';
@@ -30,26 +31,32 @@ export function InquiryBar({ listing, notify }: { listing: Listing; notify: (mes
   if (viewer.kind === 'unknown') {
     return (
       <ActionBar>
-        <ThemedText type="small" themeColor="textSecondary" style={styles.flex}>{viewer.message}</ThemedText>
-        <Button compact variant="secondary" label="Try again" onPress={reload} />
+        <View style={styles.barRow}>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.copy}>{viewer.message}</ThemedText>
+          <Button compact variant="secondary" label="Try again" onPress={reload} />
+        </View>
       </ActionBar>
     );
   }
   if (viewer.kind === 'guest') {
     return (
       <ActionBar>
-        <ThemedText type="caption" themeColor="textSecondary" style={styles.flex}>
-          Log in as a student to save, ask, or see the owner’s contact details.
-        </ThemedText>
-        <Button compact label="Log in" onPress={() => router.push(withReturnPath('/auth/login', here))} />
+        <View style={styles.barRow}>
+          <ThemedText type="caption" themeColor="textSecondary" style={styles.copy}>
+            Log in as a student to save, ask, or see the owner’s contact details.
+          </ThemedText>
+          <Button compact label="Log in" onPress={() => router.push(withReturnPath('/auth/login', here))} />
+        </View>
       </ActionBar>
     );
   }
   if (!viewer.profile.email_verified) {
     return (
       <ActionBar>
-        <ThemedText type="caption" themeColor="textSecondary" style={styles.flex}>Verify your email to contact owners.</ThemedText>
-        <Button compact variant="secondary" label="Go to account" onPress={() => router.push('/account')} />
+        <View style={styles.barRow}>
+          <ThemedText type="caption" themeColor="textSecondary" style={styles.copy}>Verify your email to contact owners.</ThemedText>
+          <Button compact variant="secondary" label="Go to account" onPress={() => router.push('/account')} />
+        </View>
       </ActionBar>
     );
   }
@@ -68,7 +75,7 @@ function StudentBar({ listing, notify }: { listing: Listing; notify: (message: s
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<InquiryKind | null>(null);
   const shown = listing.price_visible && typeof listing.price_amount === 'number';
-  const [amount, period] = shown ? priceLabel(listing).split(' / ') : ['Contact for price', ''];
+  const [amount, period] = shown ? priceLabel(listing).split(' / ') : [priceLabel(listing), ''];
 
   const close = () => { setOpen(null); setFieldError(undefined); setSendError(null); };
 
@@ -98,25 +105,29 @@ function StudentBar({ listing, notify }: { listing: Listing; notify: (message: s
   return (
     <>
       <ActionBar>
-        {sent ? (
-          <View style={styles.flex}>
-            <ThemedText type="smallBold">{sent === 'interest' ? 'Interest sent' : 'Question sent'}</ThemedText>
-            <ThemedText type="caption" themeColor="textSecondary">Pending. An accepted inquiry doesn’t reserve a room.</ThemedText>
+        <View style={styles.barRow}>
+          {sent ? (
+            <View style={styles.summary}>
+              <ThemedText type="smallBold">{sent === 'interest' ? 'Interest sent' : 'Question sent'}</ThemedText>
+              <ThemedText type="caption" themeColor="textSecondary">Pending. An accepted inquiry doesn’t reserve a room.</ThemedText>
+            </View>
+          ) : (
+            <View style={styles.summary}>
+              <ThemedText type="section">{amount}</ThemedText>
+              {period ? <ThemedText type="caption" themeColor="textSecondary">per {period}</ThemedText> : null}
+            </View>
+          )}
+          <View style={styles.actions}>
+            {sent ? (
+              <Button compact variant="secondary" label="View inquiries" onPress={() => router.navigate('/inquiries')} />
+            ) : (
+              <>
+                <Button compact variant="secondary" label="Ask" accessibilityLabel="Ask the owner a question" onPress={() => setOpen('question')} />
+                <Button compact label="I’m interested" onPress={() => setOpen('interest')} />
+              </>
+            )}
           </View>
-        ) : (
-          <View style={styles.flex}>
-            <ThemedText type="section" numberOfLines={1}>{amount}</ThemedText>
-            {period ? <ThemedText type="caption" themeColor="textSecondary">per {period}</ThemedText> : null}
-          </View>
-        )}
-        {sent ? (
-          <Button compact variant="secondary" label="View inquiries" onPress={() => router.navigate('/inquiries')} />
-        ) : (
-          <>
-            <Button compact variant="secondary" label="Ask" accessibilityLabel="Ask the owner a question" onPress={() => setOpen('question')} />
-            <Button compact label="I’m interested" onPress={() => setOpen('interest')} />
-          </>
-        )}
+        </View>
       </ActionBar>
 
       <Sheet visible={open === 'question'} title="Ask the owner" onClose={close} busy={sending}
@@ -151,4 +162,10 @@ function StudentBar({ listing, notify }: { listing: Listing; notify: (message: s
   );
 }
 
-const styles = StyleSheet.create({ flex: { flex: 1, minWidth: 0 } });
+const styles = StyleSheet.create({
+  flex: { flex: 1, minWidth: 0 },
+  barRow: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  copy: { flexGrow: 1, flexShrink: 1, minWidth: 160 },
+  summary: { flexGrow: 1, flexShrink: 1, minWidth: 120 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
+});

@@ -1,4 +1,5 @@
 import type { ManagedListing, Page, PageRequest } from './contracts';
+import { isListingId } from './listing-detail';
 import { formatDate, formatPeso } from './listing-format';
 
 export type ListingStatus = ManagedListing['status'];
@@ -39,6 +40,7 @@ export async function findOwnListing(
   id: string,
   own: (page: PageRequest) => Promise<Page<ManagedListing>>,
 ): Promise<ManagedListing | null> {
+  if (!isListingId(id)) return null;
   for (let page = 1; page <= FIND_MAX_PAGES; page++) {
     const result = await own({ page, page_size: FIND_PAGE_SIZE });
     const match = result.items.find((item) => item.id === id);

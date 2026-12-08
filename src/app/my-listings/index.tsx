@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Switch, View, type SwitchProps } from 'react-native';
 
 import { Button, Notice, Tabs } from '@/components/form';
 import { PagedList } from '@/components/paged-list';
@@ -12,6 +12,7 @@ import { Icon } from '@/components/ui/icon';
 import { useToast } from '@/components/ui/toast';
 import { Radius, Spacing } from '@/constants/theme';
 import { useChromeInsets } from '@/hooks/use-chrome-insets';
+import { useFeedOverrides } from '@/hooks/use-feed-overrides';
 import { usePagedFeed } from '@/hooks/use-listing-feed';
 import { usePhotoUrl } from '@/hooks/use-photo-url';
 import { useTheme } from '@/hooks/use-theme';
@@ -34,6 +35,8 @@ const EMPTY: Record<Tab | 'none', { title: string; body: string }> = {
   unpublished: { title: 'Nothing here', body: 'Places you save to finish later, or take down, wait here.' },
 };
 
+const WEB_SWITCH_PROPS = Platform.OS === 'web' ? ({ activeThumbColor: '#FFFFFF' } as Partial<SwitchProps>) : undefined;
+
 /**
  * FR10: the owner's listings in two tabs. Published ones carry their open/full switch; Unpublished holds drafts
  * first, then listings taken down. Tapping a row opens it to edit.
@@ -43,32 +46,41 @@ function OwnListings() {
   const chrome = useChromeInsets();
   const { toast, show } = useToast(chrome.bottom);
   const [tab, setTab] = useState<Tab>('published');
-  const [changed, setChanged] = useState<Record<string, ManagedListing>>({});
+  const { getOverride, setOverride } = useFeedOverrides<ManagedListing>(feed);
+  const [updatingIds, setUpdatingIds] = useState<ReadonlySet<string>>(() => new Set());
   // Coming back from a form shows what was just saved. The first focus is the initial load.
   const focused = useRef(false);
   const { refresh } = feed;
   useFocusEffect(useCallback(() => {
-    if (focused.current) { setChanged({}); refresh(); }
+    if (focused.current) refresh();
     focused.current = true;
   }, [refresh]));
 
-  const all = feed.items.map((item) => changed[item.id] ?? item);
+  const all = feed.items.map((item) => getOverride(item.id) ?? item);
   const { published, unpublished } = listingTabs(all);
   const items = tab === 'published' ? published : unpublished;
   const none = feed.status !== 'loading' && all.length === 0;
 
   const setAvailable = async (listing: ManagedListing, available: boolean) => {
+    if (updatingIds.has(listing.id)) return;
+    setUpdatingIds((current) => new Set(current).add(listing.id));
     const availability_status = available ? 'available' : 'full';
-    setChanged((current) => ({ ...current, [listing.id]: { ...listing, availability_status } }));
+    setOverride(listing.id, () => ({ ...listing, availability_status }), true);
     try {
       const updated = await listings.update(listing.id, { availability_status });
-      setChanged((current) => ({ ...current, [listing.id]: updated }));
+      setOverride(listing.id, () => updated);
       // Browse stays open behind this tab; it reloads when the owner returns to it.
       markListingsChanged();
       show({ message: `${listing.title} is now ${available ? 'open' : 'marked full'}` });
     } catch (error) {
-      setChanged((current) => ({ ...current, [listing.id]: listing }));
+      setOverride(listing.id, () => listing);
       show({ message: `Couldn’t update availability. ${backendError(error).error.message}` });
+    } finally {
+      setUpdatingIds((current) => {
+        const next = new Set(current);
+        next.delete(listing.id);
+        return next;
+      });
     }
   };
 
@@ -78,7 +90,7 @@ function OwnListings() {
       pageTitle="My listings"
       feed={{ ...feed, items }}
       noun={tab === 'published' ? ['published listing', 'published listings'] : ['unpublished listing', 'unpublished listings']}
-      renderItem={(item) => <ManageRow listing={item} onAvailable={(value) => void setAvailable(item, value)} />}
+      renderItem={(item) => <ManageRow listing={item} updating={updatingIds.has(item.id)} onAvailable={(value) => void setAvailable(item, value)} />}
       empty={{
         icon: 'listings',
         ...empty,
@@ -91,8 +103,8 @@ function OwnListings() {
           <ReminderBanner />
           {!none ? (
             <Tabs label="My listings" value={tab} onChange={setTab} options={[
-              { value: 'published', label: 'Published', count: published.length },
-              { value: 'unpublished', label: 'Unpublished', count: unpublished.length },
+              { value: 'published', label: 'Published', count: feed.hasMore ? undefined : published.length },
+              { value: 'unpublished', label: 'Unpublished', count: feed.hasMore ? undefined : unpublished.length },
             ]} />
           ) : null}
         </>
@@ -125,7 +137,7 @@ function ReminderBanner() {
   );
 }
 
-function ManageRow({ listing, onAvailable }: { listing: ManagedListing; onAvailable: (available: boolean) => void }) {
+function ManageRow({ listing, updating, onAvailable }: { listing: ManagedListing; updating: boolean; onAvailable: (available: boolean) => void }) {
   const theme = useTheme();
   const cover = [...listing.photos].sort((a, b) => a.sort_order - b.sort_order)[0];
   const { url } = usePhotoUrl(cover?.id);
@@ -148,8 +160,8 @@ function ManageRow({ listing, onAvailable }: { listing: ManagedListing; onAvaila
       </Pressable>
       {listing.status === 'published' ? (
         <View style={styles.toggle}>
-          <Switch value={open} onValueChange={onAvailable} accessibilityLabel={`${listing.title} is open for new tenants`}
-            trackColor={{ true: theme.success, false: theme.backgroundSelected }} thumbColor="#FFFFFF" />
+          <Switch value={open} disabled={updating} onValueChange={onAvailable} accessibilityLabel={`${listing.title} is open for new tenants`}
+            trackColor={{ true: theme.success, false: theme.backgroundSelected }} thumbColor="#FFFFFF" {...WEB_SWITCH_PROPS} />
           <ThemedText type="caption" themeColor="textSecondary">{open ? 'Open' : 'Full'}</ThemedText>
         </View>
       ) : editable ? <Icon name="forward" size={18} color="textSecondary" /> : null}

@@ -40,21 +40,30 @@ describe('manageSummary (FR10)', () => {
 });
 
 describe('findOwnListing (FR10)', () => {
+  const TARGET_ID = '7f1c2a9e-3b4d-4c5e-8f90-1a2b3c4d5e6f';
+  const MISSING_ID = '11111111-2222-4333-8444-555555555555';
   const pages = (rows: ManagedListing[][]) => vi.fn(async ({ page = 1, page_size = 50 }: PageRequest): Promise<Page<ManagedListing>> =>
     ({ items: rows[page - 1] ?? [], page, page_size }));
 
   it('pages through the owner’s listings until it finds the ID', async () => {
-    const full = Array.from({ length: 50 }, (_, i) => listing({ id: `p1-${i}` }));
-    const own = pages([full, [listing({ id: 'target', title: 'Found' })]]);
-    await expect(findOwnListing('target', own)).resolves.toMatchObject({ title: 'Found' });
+    const full = Array.from({ length: 50 }, (_, i) => listing({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}` }));
+    const own = pages([full, [listing({ id: TARGET_ID, title: 'Found' })]]);
+    await expect(findOwnListing(TARGET_ID, own)).resolves.toMatchObject({ title: 'Found' });
     expect(own).toHaveBeenCalledTimes(2);
   });
   it('stops at a short page and resolves null when the listing isn’t there', async () => {
-    const own = pages([[listing({ id: 'other' })]]);
-    await expect(findOwnListing('missing', own)).resolves.toBeNull();
+    const own = pages([[listing({ id: TARGET_ID })]]);
+    await expect(findOwnListing(MISSING_ID, own)).resolves.toBeNull();
     expect(own).toHaveBeenCalledTimes(1);
   });
+  it('returns null immediately without paging for malformed IDs', async () => {
+    const own = pages([[listing({ id: TARGET_ID })]]);
+    await expect(findOwnListing('not-a-uuid', own)).resolves.toBeNull();
+    await expect(findOwnListing('', own)).resolves.toBeNull();
+    await expect(findOwnListing("1' or '1'='1", own)).resolves.toBeNull();
+    expect(own).not.toHaveBeenCalled();
+  });
   it('passes server failures on', async () => {
-    await expect(findOwnListing('x', async () => { throw new Error('offline'); })).rejects.toThrow('offline');
+    await expect(findOwnListing(TARGET_ID, async () => { throw new Error('offline'); })).rejects.toThrow('offline');
   });
 });

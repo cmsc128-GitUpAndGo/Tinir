@@ -91,9 +91,8 @@ export function parseLocation(text: string): { latitude: number; longitude: numb
   for (const pattern of LINK_PATTERNS) {
     const match = text.match(pattern);
     if (!match) continue;
-    const latitude = Math.round(Number(match[1]) * 1e6) / 1e6;
-    const longitude = Math.round(Number(match[2]) * 1e6) / 1e6;
-    if (Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180) return { latitude, longitude };
+    const point = parseCoordinates(`${match[1]}, ${match[2]}`);
+    if (point) return point;
   }
   return null;
 }

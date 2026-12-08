@@ -117,6 +117,8 @@ describe('map links (FR9)', () => {
     expect(parseLocation('https://maps.google.com/?q=10.6435,%20122.2285')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
     expect(parseLocation('https://maps.google.com/?q=10.6435%2C+122.2285')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
     expect(parseLocation('https://maps.google.com/?q=10.6435,+122.2285')).toEqual({ latitude: 10.6435, longitude: 122.2285 });
+    expect(parseLocation('https://maps.google.com/?q=90.0000004%2C%20122.2285')).toBeNull();
+    expect(parseLocation('https://maps.google.com/?q=10.6435%2C%20-180.0000004')).toBeNull();
   });
 
   it('rejects short links, out-of-range pins and other text', () => {

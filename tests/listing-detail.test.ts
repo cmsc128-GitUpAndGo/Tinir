@@ -12,6 +12,7 @@ describe('listing details states (FR6, NFR12)', () => {
 
   it('treats missing, unpublished, and malformed listings as unavailable rather than retryable', () => {
     expect(detailFailure({ message: '{"code":"NOT_FOUND","message":"Listing not found."}' })).toEqual({ status: 'unavailable' });
+    expect(detailFailure({ message: '{"code":"INVALID_INPUT","message":"Invalid value for id."}' })).toEqual({ status: 'unavailable' });
     expect(detailFailure({ code: '22P02' })).toEqual({ status: 'unavailable' });
   });
 

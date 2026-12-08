@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { localStatus } from '../../scripts/backend/local-status.mjs';
 import { signupOutcome } from '../../src/services/registration';
 import { verificationRedirect } from '../../src/services/return-path';
+import { exchangeVerificationCode } from '../../src/services/verification';
 
 // FR3 end to end against local Auth and the captured-mail server. Every address is synthetic and removed afterwards.
 const status = localStatus();
@@ -176,5 +177,14 @@ describe('registration and email verification (FR3)', () => {
       expect(target.searchParams.get('next')).toBe(listing);
       expect(target.searchParams.get('code')).toBeTruthy();
     }
+  });
+
+  it('reports an unknown verification code as unconfirmed when Auth returns flow_state_not_found', async () => {
+    const client = browser();
+    const email = address('unknown-code');
+    // Sign up so this browser holds a PKCE verifier and sends the bogus code to Auth instead of failing locally.
+    const { error } = await signUp(client, email, { role: 'student', full_name: 'Fictional Student' });
+    expect(error).toBeNull();
+    await expect(exchangeVerificationCode(client.auth, randomUUID())).resolves.toBe('unconfirmed');
   });
 });

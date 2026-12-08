@@ -110,7 +110,7 @@ Execute every checklist item per supported browser during release-candidate acce
   - **Chrome for Testing `159.0.8154.6` (emulated Pixel 7 on Linux):** Guest feed loaded with visible and hidden prices, search/filter controls, and pagination. Mobile viewport was emulated, not a physical Android device.
   - **Firefox `159.0` (desktop Linux):** Guest feed loaded and listing link opened `/listing/[id]`. Hidden rent displayed `"Contact owner for price"`. Selecting `"Ask a question"` opened the student login prompt; Save and owner contacts also required login.
 - **Windows 11 host automated checks (`Windows 11 Home Single Language 10.0.26200`):**
-  - `npm test`: passed (17 test files, 94 tests), including `tests/web-storage.test.ts` (per-tab `sessionStorage` isolation, cross-tab `localStorage` PKCE verifier handoff, and SSR no-browser-storage guard).
+  - `npm test`: passed (26 test files, 189 tests), including `tests/web-storage.test.ts` (per-tab `sessionStorage` isolation, cross-tab `localStorage` PKCE verifier handoff, and SSR no-browser-storage guard).
   - `npm run typecheck` (`tsc --noEmit`): passed.
   - `npm run lint` (`expo lint`): passed.
 - **Locally detected Windows 11 browsers available for interactive desktop runs:**

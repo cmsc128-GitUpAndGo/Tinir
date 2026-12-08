@@ -1,6 +1,7 @@
 # Tinir
 
-Tinir is an accommodation finder for UPV students and property owners. The client uses Expo, React Native, TypeScript, and Expo Router, with a local Supabase backend. Feature screens are being developed through the linked backlog.
+Tinir is an accommodation finder for UPV students and property owners. The client uses Expo, React Native, TypeScript, and Expo Router, with a local Supabase backend.
+Made by GitUpAndGo
 
 ## Requirements
 
@@ -51,12 +52,11 @@ Keep this terminal running while developing. Choose how to open the app:
 |---|---|---|
 | Phone | Scan the terminal QR code with Expo Go | An Expo Go version compatible with SDK 58; phone and computer on the same Wi-Fi |
 | Android emulator | Press `a`, or run `npm run android` | Android Studio with an Android SDK and a configured emulator |
-| iOS Simulator | Press `i`, or run `npm run ios` | macOS with Xcode and an installed simulator |
 | Web | Press `w`, or run `npm run web` | A browser; useful for checking the web version |
 
-If Expo Go does not support this SDK or a required native module, use a [development build](https://docs.expo.dev/develop/development-builds/introduction/). On a physical iOS device, Expo Go requires the CLI and phone app to be signed into the same Expo account; run `npx expo login` on the computer.
+If Expo Go does not support this SDK or a required native module, use a [development build](https://docs.expo.dev/develop/development-builds/introduction/).
 
-Edit `src/app/index.tsx` to change the home screen. Saving a file normally refreshes the app automatically. Press `Ctrl+C` in the terminal to stop the server.
+Edit `src/app/(browse)/index.tsx` to change the home screen. Saving a file normally refreshes the app automatically. Press `Ctrl+C` in the terminal to stop the server.
 
 ## Useful commands
 
@@ -69,7 +69,7 @@ npx tsc --noEmit
 # Check Expo configuration and dependencies
 npx expo-doctor
 
-# Lint the app (first run may install ESLint and generate its config)
+# Lint the app
 npm run lint
 
 # Add an SDK-compatible package

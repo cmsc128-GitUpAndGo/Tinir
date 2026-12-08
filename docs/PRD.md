@@ -146,8 +146,8 @@ Use the backlog’s **High / Medium / Low** priorities and **Sprint 1–5** sche
 
 | ID | Requirement |
 |---|---|
-| F6.1 | An owner can create a listing with title, property type, location/address, rental price, description, and amenities. |
-| F6.2 | An owner can upload property photos (proposed: 1–10 images per listing). |
+| F6.1 | An owner can create a listing with title, property type, location/address, rental price, description, and amenities, or save an unfinished listing as a draft to finish later. |
+| F6.2 | An owner can upload property photos (1–10 images per listing), rearrange their order, and choose the cover photo. |
 | F6.3 | An owner can set availability (for example, number of available slots, or Available/Full). |
 | F6.4 | The system validates required fields before publishing. |
 | F6.5 | An owner can choose whether a rental price is visible to other users, and change that choice later (ACT 2 validation amendment to FR6). Hidden prices are omitted from public/student API responses. |
@@ -156,7 +156,7 @@ Use the backlog’s **High / Medium / Low** priorities and **Sprint 1–5** sche
 
 | ID | Requirement |
 |---|---|
-| F7.1 | An owner can view all of their listings in a dashboard. |
+| F7.1 | An owner can view all of their listings in a dashboard grouped into Published and Unpublished (drafts and archived) tabs. |
 | F7.2 | An owner can edit any field of an existing listing, including photos. |
 | F7.3 | An owner can update availability. |
 | F7.4 | An owner can remove (unpublish or delete) a listing. |
@@ -253,4 +253,4 @@ Source PDFs were supplied from `/home/dejel/Documents/UPV/TINIR-128/`. This revi
 
 On 2026-11-07 the user approved a Supabase-only, local-first backend supporting FR1–FR14, retaining the existing Expo client. Supabase manages credentials/verification and PostgreSQL access; private tables are exposed only through guarded RPC operations, with an Edge Function validating and processing photos. The user also selected hidden-price defaults/filter exclusion, corrections through Pending, and approximate straight-line distance. Real campus reference points and semester dates remain configurable rather than fabricated. See [TRD](TRD.md) and [Backend setup](BACKEND.md).
 
-This task adds backend services and a minimal verification callback, not all feature screens. The original user-story/NFR issues remain open until their complete acceptance criteria are met. Architecture/schema/setup work links to existing issues #4–#7; UI, hosted services, actual email delivery, backups, performance, and device acceptance retain their separate verification boundaries.
+The client screens and local backend services implement FR1–FR14; hosted services, actual email delivery, backups, performance, and physical-device/browser acceptance retain their separate verification boundaries before closing the linked issues.

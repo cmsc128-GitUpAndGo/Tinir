@@ -74,7 +74,7 @@ For every 500 and 503, the app shows the same message: “Something went wrong. 
 | 403 | The account is not a verified owner. |
 | 500 “The photo operation failed.” or “The photo could not be stored.” | A database RPC or the Storage write failed. |
 | 503 “Authentication is temporarily unavailable.” | The function could not reach Auth inside the local stack. |
-| 503 “The photo service is temporarily unavailable. Try again.” | An unexpected error inside the function. During an upload this usually means `magick.wasm` failed to load. The function tries to load it again on the next upload. If uploads keep failing this way, the file is missing or unreadable. Existing photos still display, because reading them does not load the WASM. |
+| 503 “The photo service is temporarily unavailable. Try again.” | An unexpected error inside the function. One possible cause during upload is a failed ImageMagick WASM load. The next upload retries initialization. Check that `magick.wasm` exists and is readable inside the runtime. The status and log entry alone do not identify the underlying exception. Photo reads do not load WASM. |
 | 503 or 5xx without an `error.code` | Edge Runtime is not running or failed before the function answered. Run `docker ps -a --filter name=supabase_edge_runtime_tinir`. If the container shows `Exited`, for example `Exited (255)`, restart the whole stack with `npm run backend:stop` and then `npm run backend:start`. If it exits again, `docker logs supabase_edge_runtime_tinir` shows why. |
 | No response | The device cannot reach `EXPO_PUBLIC_SUPABASE_URL`. Use `10.0.2.2` or the LAN address as described above, then restart Expo. |
 

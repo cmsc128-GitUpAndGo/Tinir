@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
 import { isBackendConfigured } from '@/lib/supabase/client';
 import { listings } from '@/services/backend';
@@ -27,6 +27,8 @@ export function usePagedFeed<T extends { id: string }>(
   const latest = useRef(state);
   const inFlight = useRef<Mode | null>(null);
   const request = useRef(0);
+  // The request number when the last successful refresh started.
+  const [refreshRevision, setRefreshRevision] = useState(0);
 
   useEffect(() => {
     latest.current = state;
@@ -54,9 +56,13 @@ export function usePagedFeed<T extends { id: string }>(
         }
         // Replace the loaded range together so the list never drops to page 1 between requests.
         dispatch({ type: 'replace-pages', pages });
+        setRefreshRevision(id);
       } else {
         const result = await fetchPage({ page, page_size: FEED_PAGE_SIZE });
-        if (id === request.current) dispatch({ type: 'page', page: result });
+        if (id === request.current) {
+          dispatch({ type: 'page', page: result });
+          if (mode === 'refreshing') setRefreshRevision(id);
+        }
       }
     } catch (error) {
       if (id !== request.current) return;
@@ -79,6 +85,8 @@ export function usePagedFeed<T extends { id: string }>(
 
   return {
     ...state,
+    refreshRevision,
+    requestRevision: useCallback(() => request.current, []),
     refresh: useCallback(() => load('refreshing'), [load]),
     loadMore: useCallback(() => load('loading-more'), [load]),
     retry: useCallback(() => load(retryMode(latest.current)), [load]),

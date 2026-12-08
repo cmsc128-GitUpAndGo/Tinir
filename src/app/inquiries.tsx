@@ -1,4 +1,4 @@
-import { Link, router, useFocusEffect } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -14,6 +14,7 @@ import { Sheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import { Spacing } from '@/constants/theme';
 import { useChromeInsets } from '@/hooks/use-chrome-insets';
+import { useFeedOverrides } from '@/hooks/use-feed-overrides';
 import { usePagedFeed } from '@/hooks/use-listing-feed';
 import { useTheme } from '@/hooks/use-theme';
 import { inquiries, listings } from '@/services/backend';
@@ -101,15 +102,7 @@ const STATUSES: { value: Decision; label: string }[] = [
 function OwnerInquiries() {
   const [status, setStatus] = useState<Decision>('pending');
   const [listingId, setListingId] = useState<string | null>(null);
-  const [ownerListings, setOwnerListings] = useState<ManagedListing[]>([]);
-
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    listings.own({ page_size: 50 })
-      .then((page) => { if (active) setOwnerListings(page.items); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, []));
+  const ownerListings = usePagedFeed(listings.own, { refreshOnFocus: true });
 
   return (
     <OwnerList
@@ -129,7 +122,7 @@ function OwnerList({ status, onStatus, listingId, onListingId, ownerListings }: 
   onStatus: (status: Decision) => void;
   listingId: string | null;
   onListingId: (id: string | null) => void;
-  ownerListings: ManagedListing[];
+  ownerListings: ReturnType<typeof usePagedFeed<ManagedListing>>;
 }) {
   const fetchPage = useCallback(
     (page: PageRequest) => inquiries.received({ ...page, status, listing_id: listingId ?? undefined }),
@@ -138,30 +131,20 @@ function OwnerList({ status, onStatus, listingId, onListingId, ownerListings }: 
   const feed = usePagedFeed(fetchPage, { refreshOnFocus: true });
   const chrome = useChromeInsets();
   const { toast, show } = useToast(chrome.bottom);
-  const [changed, setChanged] = useState<Record<string, Inquiry>>({});
+  const { getOverride, setOverride } = useFeedOverrides<Inquiry>(feed);
   const [open, setOpen] = useState<Inquiry | null>(null);
-  const items = feed.items.map((item) => changed[item.id] ?? item).filter((item) => item.status === status);
+  const items = feed.items.map((item) => getOverride(item.id) ?? item).filter((item) => item.status === status);
 
   const loadedRef = useRef(feed.items);
   useEffect(() => {
     loadedRef.current = feed.items;
   }, [feed.items]);
 
-  const prevStatus = useRef(feed.status);
-  useEffect(() => {
-    const prev = prevStatus.current;
-    prevStatus.current = feed.status;
-    if ((prev === 'refreshing' || prev === 'revalidating') && feed.status === 'ready') {
-      setChanged({});
-    }
-  }, [feed.status]);
-
   const onChange = useCallback((response: Inquiry) => {
     // The update response is the bare inquiry, without the listing title the list joined in, so keep that.
-    setChanged((current) => {
-      const base = current[response.id] ?? loadedRef.current.find((item) => item.id === response.id);
-      const updated: Inquiry = { ...base, ...response, listing_title: response.listing_title ?? base?.listing_title };
-      return { ...current, [updated.id]: updated };
+    setOverride(response.id, (previous) => {
+      const base = previous ?? loadedRef.current.find((item) => item.id === response.id);
+      return { ...base, ...response, listing_title: response.listing_title ?? base?.listing_title };
     });
     if (response.status !== status) {
       setOpen(null);
@@ -172,20 +155,19 @@ function OwnerList({ status, onStatus, listingId, onListingId, ownerListings }: 
         return { ...current, ...response, listing_title: response.listing_title ?? current.listing_title };
       });
     }
-  }, [status, show]);
+  }, [status, show, setOverride]);
 
   const onMarkRead = useCallback((response: Inquiry) => {
     if (!response.read_at) return;
     const readAt = response.read_at;
-    setChanged((current) => {
-      const base = current[response.id] ?? loadedRef.current.find((item) => item.id === response.id);
-      if (!base) return current;
-      return { ...current, [response.id]: { ...base, read_at: readAt } };
+    setOverride(response.id, (previous) => {
+      const base = previous ?? loadedRef.current.find((item) => item.id === response.id);
+      return base ? { ...base, read_at: readAt } : undefined;
     });
     setOpen((current) => (current && current.id === response.id ? { ...current, read_at: readAt } : current));
-  }, []);
+  }, [setOverride]);
 
-  const showListingFilter = ownerListings.length > 1 || listingId !== null;
+  const showListingFilter = ownerListings.items.length > 1 || listingId !== null;
 
   return (
     <>
@@ -213,10 +195,26 @@ function OwnerList({ status, onStatus, listingId, onListingId, ownerListings }: 
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}
                 accessibilityRole="radiogroup" accessibilityLabel="Filter by listing">
                 <FilterChip role="radio" label="All listings" selected={listingId === null} onPress={() => onListingId(null)} />
-                {ownerListings.map((item) => (
+                {ownerListings.items.map((item) => (
                   <FilterChip key={item.id} role="radio" label={item.title} selected={listingId === item.id} onPress={() => onListingId(item.id)} />
                 ))}
               </ScrollView>
+            ) : null}
+            {ownerListings.status === 'ready' && ownerListings.hasMore ? (
+              <View style={styles.filterRow}>
+                <Button compact variant="secondary" label="Load more listings" onPress={ownerListings.loadMore} />
+              </View>
+            ) : null}
+            {ownerListings.status === 'loading-more' ? (
+              <ThemedText type="small" accessibilityLiveRegion="polite">Loading more listings…</ThemedText>
+            ) : null}
+            {ownerListings.status === 'error' ? (
+              <Notice tone="error" title="Couldn’t load listing filters">
+                <ThemedText type="small">{ownerListings.error}</ThemedText>
+                <View style={styles.filterRow}>
+                  <Button compact variant="secondary" label="Retry listing filters" onPress={ownerListings.retry} />
+                </View>
+              </Notice>
             ) : null}
           </>
         )}

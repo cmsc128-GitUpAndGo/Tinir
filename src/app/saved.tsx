@@ -1,5 +1,4 @@
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
 
 import { ListingCard } from '@/components/listing-card';
 import { PagedList } from '@/components/paged-list';
@@ -8,6 +7,7 @@ import { ScreenTitle } from '@/components/screen';
 import { ListingCardSkeleton } from '@/components/ui/parts';
 import { useToast } from '@/components/ui/toast';
 import { useChromeInsets } from '@/hooks/use-chrome-insets';
+import { useFeedOverrides } from '@/hooks/use-feed-overrides';
 import { usePagedFeed } from '@/hooks/use-listing-feed';
 import { savedListings } from '@/services/backend';
 import { backendError } from '@/services/errors';
@@ -23,40 +23,29 @@ function SavedList() {
   const feed = usePagedFeed(savedListings.list, { refreshOnFocus: true });
   const chrome = useChromeInsets();
   const { toast, show } = useToast(chrome.bottom);
-  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
-  const prevStatus = useRef(feed.status);
-  useEffect(() => {
-    const prev = prevStatus.current;
-    prevStatus.current = feed.status;
-    if ((prev === 'refreshing' || prev === 'revalidating') && feed.status === 'ready') {
-      setRemoved(new Set());
-    }
-  }, [feed.status]);
-  const items = feed.items.filter((item) => !removed.has(item.id));
+  const { getOverride, setOverride } = useFeedOverrides<boolean>(feed);
+  const items = feed.items.filter((item) => !getOverride(item.id));
+  const mark = (id: string, gone: boolean, pending = false) => setOverride(id, () => gone, pending);
 
-  const mark = (id: string, gone: boolean) => setRemoved((current) => {
-    const next = new Set(current);
-    if (gone) next.add(id); else next.delete(id);
-    return next;
-  });
+  const undo = async (id: string) => {
+    mark(id, false, true);
+    try {
+      await savedListings.set(id, true);
+      mark(id, false);
+      // An intervening refresh may have removed the card from the loaded pages.
+      feed.refresh();
+    } catch (error) {
+      mark(id, true);
+      show({ message: `Couldn’t save it again. ${backendError(error).error.message}` });
+    }
+  };
 
   const unsave = async (id: string, title: string) => {
-    mark(id, true);
+    mark(id, true, true);
     try {
       await savedListings.set(id, false);
-      show({
-        message: `Removed “${title}”`,
-        action: {
-          label: 'Undo',
-          onPress: () => {
-            mark(id, false);
-            savedListings.set(id, true).catch((error) => {
-              mark(id, true);
-              show({ message: `Couldn’t save it again. ${backendError(error).error.message}` });
-            });
-          },
-        },
-      });
+      mark(id, true);
+      show({ message: `Removed “${title}”`, action: { label: 'Undo', onPress: () => void undo(id) } });
     } catch (error) {
       mark(id, false);
       show({ message: `Couldn’t remove it. ${backendError(error).error.message}` });

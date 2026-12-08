@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Switch, View, type SwitchProps } from 'react-native';
 
 import { Button, Notice, Tabs } from '@/components/form';
@@ -12,6 +12,7 @@ import { Icon } from '@/components/ui/icon';
 import { useToast } from '@/components/ui/toast';
 import { Radius, Spacing } from '@/constants/theme';
 import { useChromeInsets } from '@/hooks/use-chrome-insets';
+import { useFeedOverrides } from '@/hooks/use-feed-overrides';
 import { usePagedFeed } from '@/hooks/use-listing-feed';
 import { usePhotoUrl } from '@/hooks/use-photo-url';
 import { useTheme } from '@/hooks/use-theme';
@@ -45,26 +46,17 @@ function OwnListings() {
   const chrome = useChromeInsets();
   const { toast, show } = useToast(chrome.bottom);
   const [tab, setTab] = useState<Tab>('published');
-  const [changed, setChanged] = useState<Record<string, ManagedListing>>({});
+  const { getOverride, setOverride } = useFeedOverrides<ManagedListing>(feed);
   const [updatingIds, setUpdatingIds] = useState<ReadonlySet<string>>(() => new Set());
   // Coming back from a form shows what was just saved. The first focus is the initial load.
   const focused = useRef(false);
   const { refresh } = feed;
   useFocusEffect(useCallback(() => {
-    if (focused.current) { setChanged({}); refresh(); }
+    if (focused.current) refresh();
     focused.current = true;
   }, [refresh]));
 
-  const prevStatus = useRef(feed.status);
-  useEffect(() => {
-    const was = prevStatus.current;
-    prevStatus.current = feed.status;
-    if ((was === 'refreshing' || was === 'revalidating') && feed.status === 'ready') {
-      setChanged({});
-    }
-  }, [feed.status]);
-
-  const all = feed.items.map((item) => changed[item.id] ?? item);
+  const all = feed.items.map((item) => getOverride(item.id) ?? item);
   const { published, unpublished } = listingTabs(all);
   const items = tab === 'published' ? published : unpublished;
   const none = feed.status !== 'loading' && all.length === 0;
@@ -73,15 +65,15 @@ function OwnListings() {
     if (updatingIds.has(listing.id)) return;
     setUpdatingIds((current) => new Set(current).add(listing.id));
     const availability_status = available ? 'available' : 'full';
-    setChanged((current) => ({ ...current, [listing.id]: { ...listing, availability_status } }));
+    setOverride(listing.id, () => ({ ...listing, availability_status }), true);
     try {
       const updated = await listings.update(listing.id, { availability_status });
-      setChanged((current) => ({ ...current, [listing.id]: updated }));
+      setOverride(listing.id, () => updated);
       // Browse stays open behind this tab; it reloads when the owner returns to it.
       markListingsChanged();
       show({ message: `${listing.title} is now ${available ? 'open' : 'marked full'}` });
     } catch (error) {
-      setChanged((current) => ({ ...current, [listing.id]: listing }));
+      setOverride(listing.id, () => listing);
       show({ message: `Couldn’t update availability. ${backendError(error).error.message}` });
     } finally {
       setUpdatingIds((current) => {

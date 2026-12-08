@@ -8,7 +8,7 @@ export async function optimizeImage(bytes: Uint8Array, declaredType: string): Pr
   const expected = png ? 'image/png' : jpeg ? 'image/jpeg' : webp ? 'image/webp' : null;
   if (!expected || expected !== declaredType || bytes.length > 5 * 1024 * 1024) throw new ImageError('Use a valid JPEG, PNG, or WebP image of 5 MB or less.');
   if (!ready) {
-    const attempt: Promise<void> = Deno.readFile(new URL('./magick.wasm', import.meta.url)).then((bytes) => initializeImageMagick(bytes)).then(() => {
+    const attempt: Promise<void> = Deno.readFile(new URL('./magick.wasm', import.meta.url)).then((wasm) => initializeImageMagick(wasm)).then(() => {
       ResourceLimits.memory = 96n * 1024n * 1024n;
       ResourceLimits.maxMemoryRequest = 64n * 1024n * 1024n;
       ResourceLimits.disk = 0n;

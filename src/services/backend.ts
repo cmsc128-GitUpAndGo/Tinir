@@ -1,7 +1,7 @@
 import { getSupabase } from '@/lib/supabase/client';
 import type { Json } from '@/lib/supabase/database.types';
 import type { Campus, Decision, Distance, Inquiry, Listing, ListingDetail, ListingFilters, ListingInput, ManagedListing, Page, PageRequest, Profile, Reminder } from './contracts';
-import { backendError, BackendError } from './errors';
+import { backendError, BackendError, plainMessage } from './errors';
 
 type ReadOperation = 'listings' | 'listing' | 'amenities' | 'campuses' | 'profile' | 'owner_listings' | 'saved_listings' | 'saved_listing_status' | 'student_inquiries' | 'owner_inquiries' | 'reminders' | 'distance';
 type WriteOperation = 'create_listing' | 'update_listing' | 'publish_listing' | 'archive_listing' | 'reorder_photos' | 'reconfirm_listing' | 'send_inquiry' | 'update_inquiry' | 'save_listing';
@@ -11,7 +11,7 @@ async function call<T>(method: 'tinir_read' | 'tinir_write', operation: ReadOper
   if (error) throw backendError(error);
   if (data && typeof data === 'object' && !Array.isArray(data) && 'error' in data) {
     const failure = data.error as { code: string; message: string };
-    throw new BackendError(failure.code, failure.message);
+    throw new BackendError(failure.code, plainMessage(failure.message));
   }
   return data as T;
 }

@@ -19,6 +19,7 @@ import { markListingsChanged } from '@/services/listing-changes';
 import { emptyListing, LISTING_STEPS, stepErrors, validateDraft, validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
 import { priceLabel, propertyTypeLabel } from '@/services/listing-format';
 import { initialProgress, publishListing, saveDraft, type PublishApi, type PublishProgress, type PublishStep } from '@/services/listing-publish';
+import { centavos } from '@/services/listing-search';
 import { media } from '@/services/media';
 
 const api: PublishApi = {
@@ -157,7 +158,11 @@ function NewListing() {
       header={(
         <>
           <AppHeader title="New listing" back={back} backLabel={step > 0 ? 'Previous step' : 'Back to my listings'}
-            right={<ThemedText type="caption" themeColor="textSecondary" style={styles.count}>{step + 1} of {LISTING_STEPS.length}</ThemedText>} />
+            right={(
+              <Button compact variant="secondary" label="Save draft" busy={savingDraft}
+                accessibilityHint="Keeps it in My listings. Only you can see a draft."
+                onPress={() => void saveAsDraft()} />
+            )} />
           <StepBar step={step} />
         </>
       )}
@@ -165,17 +170,16 @@ function NewListing() {
         <ActionBar>
           {step > 0 ? <View style={styles.flex}><Button variant="secondary" label="Back" disabled={savingDraft} onPress={back} /></View> : null}
           <View style={styles.flex}>
-            <Button variant="secondary" label="Save draft" busy={savingDraft} accessibilityHint="Keeps it in My listings. Only you can see a draft."
-              onPress={() => void saveAsDraft()} />
-          </View>
-          <View style={styles.flex}>
             {last
               ? <Button label="Publish" disabled={savingDraft} onPress={() => void publish()} />
               : <Button label="Continue" disabled={savingDraft} onPress={next} />}
           </View>
         </ActionBar>
       )}>
-      <ThemedText type="title" accessibilityRole="header">{LISTING_STEPS[step].title}</ThemedText>
+      <View style={styles.stepHead}>
+        <ThemedText type="caption" themeColor="textSecondary">Step {step + 1} of {LISTING_STEPS.length}</ThemedText>
+        <ThemedText type="title" accessibilityRole="header">{LISTING_STEPS[step].title}</ThemedText>
+      </View>
       {Object.values(errors).some(Boolean) ? <Notice tone="error">Some details need fixing. They’re marked below.</Notice> : null}
       {draftError ? <Notice tone="error">{`Couldn’t save the draft. ${draftError}`}</Notice> : null}
       {step === 0 && <BasicsFields {...fieldProps} />}
@@ -205,10 +209,9 @@ function StepBar({ step }: { step: number }) {
 /** How the card will look to students, from what the owner has entered so far. */
 function Preview({ form }: { form: ListingForm }) {
   const theme = useTheme();
-  const amount = Number(form.price.replace(/,/g, ''));
-  const price = form.priceVisible && amount > 0
-    ? priceLabel({ price_visible: true, price_amount: Math.round(amount * 100), price_period: form.pricePeriod })
-    : 'Contact for price';
+  const amount = centavos(form.price);
+  const validAmount = amount !== null && !Number.isNaN(amount) && amount > 0 ? amount : null;
+  const price = priceLabel({ price_visible: form.priceVisible, price_amount: validAmount, price_period: form.pricePeriod });
   return (
     <View style={styles.group}>
       <ThemedText type="smallBold">How students will see it</ThemedText>
@@ -282,7 +285,7 @@ function DraftSaved({ title, onKeepEditing }: { title: string; onKeepEditing: ()
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   group: { gap: Spacing.two },
-  count: { paddingRight: Spacing.two },
+  stepHead: { gap: Spacing.one },
   bar: { height: 4, marginHorizontal: Spacing.three, borderRadius: 2, overflow: 'hidden' },
   barFill: { height: '100%' },
   preview: { borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden' },

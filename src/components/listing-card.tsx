@@ -56,7 +56,7 @@ function CardBody({ listing, label, loadCover }: { listing: Listing; label?: str
   const full = listing.availability_status === 'full';
   const location = listing.area.trim();
   const shown = listing.price_visible && typeof listing.price_amount === 'number';
-  const [amount, period] = shown ? priceLabel(listing).split(' / ') : ['Contact for price', ''];
+  const [amount, period] = shown ? priceLabel(listing).split(' / ') : [priceLabel(listing), ''];
 
   return (
     <View style={[styles.card, { borderColor: theme.border, backgroundColor: theme.background }]} accessible={Boolean(label)} accessibilityLabel={label}>

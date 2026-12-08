@@ -11,7 +11,7 @@ import type { ComponentRef, Ref } from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Radius, Spacing, TouchTarget } from '@/constants/theme';
 import { WEB_BOTTOM_BAR_HEIGHT, WEB_TOP_BAR_FROM } from '@/hooks/use-chrome-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { useWindowWidth } from '@/hooks/use-window-width';
@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
   },
   brand: { marginRight: 'auto' },
   topTab: {
-    flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 40, paddingHorizontal: Spacing.three,
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: TouchTarget, paddingHorizontal: Spacing.three,
     borderRadius: Radius.pill,
   },
 });

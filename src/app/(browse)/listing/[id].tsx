@@ -21,6 +21,7 @@ import { useChromeInsets, WEB_TOP_BAR_HEIGHT } from '@/hooks/use-chrome-insets';
 import { useListingDetail } from '@/hooks/use-listing-detail';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/supabase/session-provider';
+import { useViewer } from '@/lib/viewer-provider';
 import type { ListingDetail } from '@/services/contracts';
 import { formatDate, mapUrl, priceLabel, propertyTypeLabel } from '@/services/listing-format';
 
@@ -64,22 +65,47 @@ function ListingDetails({ id }: { id: string | undefined }) {
 
 /** Opens a web page: a new tab on web, the in-app browser on native. */
 async function openExternal(url: string) {
-  if (Platform.OS === 'web') window.open(url, '_blank', 'noopener');
+  if (Platform.OS === 'web') window.open(url, '_blank', 'noopener,noreferrer');
   else await openBrowserAsync(url);
 }
 
-async function share(listing: ListingDetail) {
+async function share(listing: ListingDetail, notify: (message: string) => void) {
   const url = Linking.createURL(`/listing/${listing.id}`);
+  if (Platform.OS === 'web') {
+    const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+    if (nav && typeof nav.share === 'function') {
+      try {
+        await nav.share({ title: listing.title, url });
+        return;
+      } catch (error) {
+        if ((error as { name?: string } | null)?.name === 'AbortError') return;
+      }
+    }
+    if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
+      try {
+        await nav.clipboard.writeText(url);
+        notify('Link copied');
+        return;
+      } catch {
+        // Fall through to error toast.
+      }
+    }
+    notify('Couldn’t share or copy this link.');
+    return;
+  }
   try {
     await Share.share(Platform.OS === 'ios' ? { url, message: listing.title } : { message: `${listing.title} ${url}`, title: listing.title });
-  } catch {
-    // Dismissed or unsupported; nothing to report.
+  } catch (error) {
+    if (error instanceof Error && /dismiss|cancel/i.test(error.message)) return;
+    notify('Couldn’t share this listing right now.');
   }
 }
 
 function ListingBody({ listing }: { listing: ListingDetail }) {
   const insets = useSafeAreaInsets();
   const chrome = useChromeInsets();
+  const { viewer } = useViewer();
+  const hasInquiryBar = viewer.kind !== 'loading' && !(viewer.kind === 'member' && viewer.profile.role === 'owner');
   const { toast, show } = useToast(0);
   const notify = useCallback((message: string, undo?: () => void) => show({ message, action: undo ? { label: 'Undo', onPress: undo } : undefined }), [show]);
   // On wide web the tab bar sits over the top of the page, so the photo starts below it.
@@ -88,7 +114,7 @@ function ListingBody({ listing }: { listing: ListingDetail }) {
   const full = listing.availability_status === 'full';
   const slots = listing.available_slots;
   const shown = listing.price_visible && typeof listing.price_amount === 'number';
-  const [amount, period] = shown ? priceLabel(listing).split(' / ') : ['Ask the owner', ''];
+  const [amount, period] = shown ? priceLabel(listing).split(' / ') : [priceLabel(listing), ''];
   const map = mapUrl(listing);
   const confirmed = formatDate(listing.last_confirmed_at) || formatDate(listing.updated_at);
   const description = listing.description.trim();
@@ -97,14 +123,14 @@ function ListingBody({ listing }: { listing: ListingDetail }) {
   return (
     <View style={styles.flex}>
       <Stack.Screen options={{ title: listing.title }} />
-      <Screen pageTitle={listing.title} flush={!underTopBar} footer={<InquiryBar listing={listing} notify={notify} />}>
+      <Screen pageTitle={listing.title} flush={!underTopBar} footer={hasInquiryBar ? <InquiryBar listing={listing} notify={notify} /> : undefined}>
         <PhotoGallery photos={listing.photos} title={listing.title} overlay={(
           <>
             <View style={[styles.overlay, styles.overlayLeft, { top: overlayTop }]}>
               <IconButton icon="back" label="Back" tone="overlay" onPress={() => goBack('/')} />
             </View>
             <View style={[styles.overlay, styles.overlayRight, { top: overlayTop }]}>
-              <IconButton icon="share" label="Share this listing" tone="overlay" onPress={() => void share(listing)} />
+              <IconButton icon="share" label="Share this listing" tone="overlay" onPress={() => void share(listing, notify)} />
               <ListingBookmark listingId={listing.id} notify={notify} />
             </View>
           </>
@@ -152,7 +178,7 @@ function ListingBody({ listing }: { listing: ListingDetail }) {
           <OwnerContact listing={listing} />
         </View>
       </Screen>
-      {toast ? <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { bottom: chrome.bottom + 72 }]}>{toast}</View> : null}
+      {toast ? <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { bottom: chrome.bottom + (hasInquiryBar ? 72 : 0) }]}>{toast}</View> : null}
     </View>
   );
 }
@@ -204,7 +230,15 @@ function ContactRow({ icon, value, action, url, detail }: { icon: 'phone' | 'mai
   };
   return (
     <>
-      <ListRow icon={icon} label={value} onPress={open} right={<ThemedText type="linkPrimary">{action}</ThemedText>} />
+      <ListRow
+        icon={icon}
+        label={value}
+        selectableLabel
+        accessibilityRole="link"
+        accessibilityLabel={`${action} ${value}`}
+        onPress={open}
+        right={<ThemedText type="linkPrimary">{action}</ThemedText>}
+      />
       {failed ? <Notice tone="error">{`Couldn’t open an app for this. Copy the ${detail} above to contact the owner.`}</Notice> : null}
     </>
   );

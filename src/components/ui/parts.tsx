@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type AccessibilityRole } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Icon, type IconName } from '@/components/ui/icon';
@@ -50,15 +50,16 @@ export function Tag({ label, tone = 'neutral' }: { label: string; tone?: 'neutra
 }
 
 /** A settings-style row: label on the left, value or chevron on the right. */
-export function ListRow({ label, detail, value, onPress, icon, right, danger }: {
+export function ListRow({ label, detail, value, onPress, icon, right, danger, accessibilityLabel, accessibilityRole, selectableLabel }: {
   label: string; detail?: string; value?: string; onPress?: () => void; icon?: IconName; right?: ReactNode; danger?: boolean;
+  accessibilityLabel?: string; accessibilityRole?: AccessibilityRole; selectableLabel?: boolean;
 }) {
   const theme = useTheme();
   const body = (
     <View style={[styles.row, { borderBottomColor: theme.border }]}>
       {icon ? <Icon name={icon} size={20} color={danger ? 'danger' : 'textSecondary'} /> : null}
       <View style={styles.flex}>
-        <ThemedText type="small" themeColor={danger ? 'danger' : 'text'}>{label}</ThemedText>
+        <ThemedText type="small" themeColor={danger ? 'danger' : 'text'} selectable={selectableLabel}>{label}</ThemedText>
         {detail ? <ThemedText type="caption" themeColor="textSecondary">{detail}</ThemedText> : null}
       </View>
       {value ? <ThemedText type="small" themeColor="textSecondary" selectable style={styles.value} numberOfLines={1}>{value}</ThemedText> : null}
@@ -68,7 +69,7 @@ export function ListRow({ label, detail, value, onPress, icon, right, danger }: 
   );
   if (!onPress) return body;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={detail ? `${label}. ${detail}` : label} onPress={onPress}
+    <Pressable accessibilityRole={accessibilityRole ?? 'button'} accessibilityLabel={accessibilityLabel ?? (detail ? `${label}. ${detail}` : label)} onPress={onPress}
       style={({ pressed }) => pressed && styles.pressed}>
       {body}
     </Pressable>

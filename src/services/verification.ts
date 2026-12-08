@@ -31,6 +31,33 @@ const UNCHECKED = new Set(['pkce_code_verifier_not_found', 'flow_state_not_found
 const inFlight = new Map<string, Promise<VerificationOutcome>>();
 /** Codes this app run exchanged, with the account each one signed in. */
 const spent = new Map<string, string>();
+const STORAGE_PREFIX = 'tinir:verified:';
+
+function readSpent(code: string): string | undefined {
+  const cached = spent.get(code);
+  if (cached) return cached;
+  if (typeof sessionStorage === 'undefined') return undefined;
+  try {
+    const stored = sessionStorage.getItem(`${STORAGE_PREFIX}${code}`);
+    if (stored) {
+      spent.set(code, stored);
+      return stored;
+    }
+  } catch {
+    // Storage can be blocked in restricted browser contexts.
+  }
+  return undefined;
+}
+
+function writeSpent(code: string, userId: string) {
+  spent.set(code, userId);
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.setItem(`${STORAGE_PREFIX}${code}`, userId);
+  } catch {
+    // In-memory tracking still covers remounts within this run.
+  }
+}
 
 /** Exchanges a code once, however often the callback screen mounts; a failed attempt can be retried. */
 export function exchangeVerificationCode(auth: VerificationAuth, code: string): Promise<VerificationOutcome> {
@@ -42,15 +69,17 @@ export function exchangeVerificationCode(auth: VerificationAuth, code: string): 
 }
 
 async function exchange(auth: VerificationAuth, code: string): Promise<VerificationOutcome> {
-  const account = spent.get(code);
+  const account = readSpent(code);
   if (account) {
-    // Reopened after a successful exchange: verified, but signed in only while that same account still is.
+    // Reopened or reloaded after a successful exchange: verified, but signed in only while that same account still is.
     const current = await auth.getSession().catch(() => null);
     return current?.data.session?.user.id === account ? 'signed-in' : 'confirmed';
   }
   const { data, error } = await auth.exchangeCodeForSession(code);
   if (!error) {
-    if (data?.user) spent.set(code, data.user.id);
+    const userId = data?.user?.id;
+    if (!userId) return 'unconfirmed';
+    writeSpent(code, userId);
     return 'signed-in';
   }
   if (error.code && RECOGNIZED.has(error.code)) return 'confirmed';

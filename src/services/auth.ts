@@ -50,8 +50,11 @@ export async function resendVerification(email: string, next: Href | null = null
 }
 export async function completeVerification(url: string) {
   const parsed = new URL(url);
+  const hash = new URLSearchParams(parsed.hash.slice(1));
   const code = parsed.searchParams.get('code');
-  if (!code || parsed.searchParams.has('error')) throw new BackendError('INVALID_INPUT', 'This verification link is invalid or expired.');
+  if (!code || parsed.searchParams.has('error') || hash.has('error')) {
+    throw new BackendError('INVALID_INPUT', 'This verification link is invalid or expired.');
+  }
   try {
     return await exchangeVerificationCode(getSupabase().auth, code);
   } catch (error) {

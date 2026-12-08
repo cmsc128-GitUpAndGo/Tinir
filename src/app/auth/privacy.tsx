@@ -5,17 +5,24 @@ import { StyleSheet, View } from 'react-native';
 import { AuthScreen } from '@/components/auth-screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import { useViewer } from '@/lib/viewer-provider';
+import { returnPath, withReturnPath } from '@/services/return-path';
 
 /**
  * Privacy notice and terms, opened from registration or from Account (REQUIREMENTS §6, NFR7). Not a claim of
- * legal certification. Auth screens sit outside the tab navigator, so there is no history to go back to and
- * Back returns to whichever screen opened this one.
+ * legal certification. When opened directly without history, Back returns to whichever screen opened it.
  */
 export default function PrivacyScreen() {
-  const { from } = useLocalSearchParams<{ from?: string }>();
+  const { from, next: nextParam } = useLocalSearchParams<{ from?: string; next?: string }>();
+  const next = returnPath(nextParam);
+  const { viewer } = useViewer();
   const back = from === 'account'
     ? { href: '/account' as const, label: 'Back to account' }
-    : { href: '/auth/register' as const, label: 'Back to registration' };
+    : from === 'register'
+      ? { href: withReturnPath('/auth/register', next), label: 'Back to registration' }
+      : viewer.kind === 'member'
+        ? { href: '/account' as const, label: 'Back to account' }
+        : { href: '/' as const, label: 'Back to browsing' };
   return (
     <AuthScreen
       title="Privacy notice and terms"
@@ -27,6 +34,11 @@ export default function PrivacyScreen() {
         <Item>A contact number: required for property owners, optional for students.</Item>
         <Item>Your college or program: optional, and only for students.</Item>
         <Item>When you use Tinir, we store the listings, saved properties, or inquiries you create.</Item>
+        <Item>
+          Device location (optional): accessed only in the foreground when a property owner taps “Use my current location” to pin a
+          listing. Tinir does not track your location in the background, and the coordinates are stored only as the listing’s location
+          if you save the listing.
+        </Item>
       </Section>
 
       <Section title="Why we collect it">

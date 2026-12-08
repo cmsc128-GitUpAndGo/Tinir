@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { verificationStatus, type VerificationState } from '../src/services/verification-status';
+import { verificationState, verificationStatus, type VerificationState } from '../src/services/verification-status';
 
 describe('email verification feedback (FR3, NFR12)', () => {
   it('says the link is invalid when it has no code, regardless of state', () => {
@@ -33,6 +33,15 @@ describe('email verification feedback (FR3, NFR12)', () => {
     });
   });
 
+  it('shows sign-in success only while the active session matches the exchanged identity', () => {
+    const outcome = { kind: 'exchanged', userId: 'verified-user' } as const;
+    expect(verificationState(outcome, { loading: true })).toBe('pending');
+    expect(verificationState(outcome, { loading: false, userId: outcome.userId })).toBe('verified');
+    expect(verificationState(outcome, { loading: false })).toBe('confirmed');
+    expect(verificationState(outcome, { loading: false, userId: 'another-user' })).toBe('confirmed');
+    expect(verificationState({ kind: 'unconfirmed' }, { loading: false, userId: outcome.userId })).toBe('unconfirmed');
+  });
+
   it('confirms a verified email without asking for another one', () => {
     expect(verificationStatus({ code: 'abc', state: 'verified' })).toEqual({
       kind: 'verified',
@@ -55,8 +64,8 @@ describe('email verification feedback (FR3, NFR12)', () => {
     const status = verificationStatus({ code: 'abc', state: 'unconfirmed' });
     expect(status.kind).toBe('unconfirmed');
     expect(status.tone).toBe('error');
-    expect(status.needsNewEmail).toBe(true);
-    expect(status.message).toContain('so log in');
+    expect(status.needsNewEmail).toBe(false);
+    expect(status.message).toContain('Try logging in');
     expect(status.message).not.toMatch(/^Your email is verified/);
   });
 

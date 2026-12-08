@@ -11,7 +11,8 @@ import { useSession } from '@/lib/supabase/session-provider';
 import { useViewer } from '@/lib/viewer-provider';
 import { completeVerification, logout } from '@/services/auth';
 import { returnPath, withReturnPath } from '@/services/return-path';
-import { verificationStatus, type VerificationState } from '@/services/verification-status';
+import type { VerificationOutcome } from '@/services/verification';
+import { verificationState, verificationStatus } from '@/services/verification-status';
 
 const singleParam = (value: string | string[] | undefined) => (typeof value === 'string' ? value : undefined);
 
@@ -30,9 +31,9 @@ export default function VerificationCallback() {
   const code = singleParam(params.code);
   const error = singleParam(params.error) || hashError();
   const next = returnPath(params.next);
-  const [attempt, setAttempt] = useState<{ code: string; state: VerificationState } | null>(null);
+  const [attempt, setAttempt] = useState<{ code: string; outcome: VerificationOutcome | 'failed' } | null>(null);
   const [switching, setSwitching] = useState(false);
-  const { session } = useSession();
+  const { session, loading } = useSession();
   const { viewer } = useViewer();
 
   useEffect(() => {
@@ -41,12 +42,13 @@ export default function VerificationCallback() {
     const url = new URL('tinir://auth/callback');
     url.searchParams.set('code', code);
     void completeVerification(url.toString())
-      .then((outcome) => { if (active) setAttempt({ code, state: outcome === 'signed-in' ? 'verified' : outcome }); })
-      .catch(() => { if (active) setAttempt({ code, state: 'failed' }); });
+      .then((outcome) => { if (active) setAttempt({ code, outcome }); })
+      .catch(() => { if (active) setAttempt({ code, outcome: 'failed' }); });
     return () => { active = false; };
   }, [code, error]);
 
-  const state: VerificationState = code && attempt?.code === code ? attempt.state : 'pending';
+  const outcome = code && attempt?.code === code ? attempt.outcome : undefined;
+  const state = verificationState(outcome, { loading, userId: session?.user.id });
   const status = verificationStatus({ code, error, state });
   const owner = viewer.kind === 'member' && viewer.profile.role === 'owner';
   const loginHref = withReturnPath('/auth/login', next);
@@ -65,7 +67,7 @@ export default function VerificationCallback() {
     router.replace(loginHref);
   };
 
-  const signedInNote = `Another account is signed in on this ${Platform.OS === 'web' ? 'browser' : 'device'}. Sign out first to log in to another account.`;
+  const signedInNote = `An account is already signed in on this ${Platform.OS === 'web' ? 'browser' : 'device'}. Sign out first to log in to another account.`;
   const body = session ? `${status.message} ${signedInNote}` : status.message;
 
   const loginButton = (variant: 'primary' | 'secondary' = 'primary') => (
@@ -107,7 +109,6 @@ export default function VerificationCallback() {
         return (
           <EmptyState icon="error" title="Log in to finish" body={body}>
             {loginButton('primary')}
-            <Button variant="secondary" label="Send a new link" disabled={switching} onPress={() => router.replace(resendHref)} />
           </EmptyState>
         );
       case 'failed':

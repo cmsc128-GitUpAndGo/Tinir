@@ -1,3 +1,5 @@
+import type { VerificationOutcome } from './verification';
+
 /**
  * `confirmed`: the email is verified but the person still has to log in on this browser or device.
  * `unconfirmed`: sign-in from the link failed and the app cannot tell whether the address was verified.
@@ -11,6 +13,17 @@ export interface VerificationStatus {
   tone: 'info' | 'error' | 'success';
   /** The link cannot work, so the person has to ask for a new email (NFR12). */
   needsNewEmail: boolean;
+}
+
+export function verificationState(outcome: VerificationOutcome | 'failed' | undefined, session: {
+  loading: boolean;
+  userId?: string;
+}): VerificationState {
+  if (!outcome) return 'pending';
+  if (outcome === 'failed') return 'failed';
+  if (outcome.kind !== 'exchanged') return outcome.kind;
+  if (session.loading) return 'pending';
+  return outcome.userId === session.userId ? 'verified' : 'confirmed';
 }
 
 /**
@@ -28,9 +41,9 @@ export function verificationStatus({ code, error, state }: { code?: string; erro
   if (state === 'unconfirmed') {
     return {
       kind: 'unconfirmed',
-      message: 'We couldn’t sign you in from this link. If it was the latest link we sent, your email is verified, so log in. If log in says your email isn’t verified, request a new link.',
+      message: 'We couldn’t sign you in from this link. Try logging in. If we say your email isn’t verified, request a new link.',
       tone: 'error',
-      needsNewEmail: true,
+      needsNewEmail: false,
     };
   }
   if (state === 'failed') {

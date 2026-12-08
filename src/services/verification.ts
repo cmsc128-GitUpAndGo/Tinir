@@ -7,16 +7,17 @@
  * spent. A failed exchange never proves who is signed in, so an existing session is not reported as this
  * verification's sign-in.
  *
- * - `signed-in`: this exchange signed the verified account in, and it is still signed in.
+ * - `exchanged`: the code was exchanged for this account. Check the live session before reporting sign-in.
  * - `confirmed`: Auth recognized the code, so the address is verified, but nobody was signed in from it.
  * - `unconfirmed`: the exchange failed in a way that cannot show whether Auth ever issued the code. The person
  *   should try logging in, and request a new email only if login says the address is unverified.
  */
-export type VerificationOutcome = 'signed-in' | 'confirmed' | 'unconfirmed';
+export type VerificationOutcome =
+  | { kind: 'exchanged'; userId: string }
+  | { kind: 'confirmed' | 'unconfirmed' };
 
 interface VerificationAuth {
   exchangeCodeForSession(code: string): Promise<{ data: { user: { id: string } | null } | null; error: { code?: string } | null }>;
-  getSession(): Promise<{ data: { session: { user: { id: string } } | null } }>;
 }
 
 /** Auth found the flow state for this code, so it issued the code after confirming the address. */
@@ -36,9 +37,8 @@ const STORAGE_PREFIX = 'tinir:verified:';
 function readSpent(code: string): string | undefined {
   const cached = spent.get(code);
   if (cached) return cached;
-  if (typeof sessionStorage === 'undefined') return undefined;
   try {
-    const stored = sessionStorage.getItem(`${STORAGE_PREFIX}${code}`);
+    const stored = globalThis.sessionStorage?.getItem(`${STORAGE_PREFIX}${code}`);
     if (stored) {
       spent.set(code, stored);
       return stored;
@@ -51,9 +51,8 @@ function readSpent(code: string): string | undefined {
 
 function writeSpent(code: string, userId: string) {
   spent.set(code, userId);
-  if (typeof sessionStorage === 'undefined') return;
   try {
-    sessionStorage.setItem(`${STORAGE_PREFIX}${code}`, userId);
+    globalThis.sessionStorage?.setItem(`${STORAGE_PREFIX}${code}`, userId);
   } catch {
     // In-memory tracking still covers remounts within this run.
   }
@@ -70,19 +69,15 @@ export function exchangeVerificationCode(auth: VerificationAuth, code: string): 
 
 async function exchange(auth: VerificationAuth, code: string): Promise<VerificationOutcome> {
   const account = readSpent(code);
-  if (account) {
-    // Reopened or reloaded after a successful exchange: verified, but signed in only while that same account still is.
-    const current = await auth.getSession().catch(() => null);
-    return current?.data.session?.user.id === account ? 'signed-in' : 'confirmed';
-  }
+  if (account) return { kind: 'exchanged', userId: account };
   const { data, error } = await auth.exchangeCodeForSession(code);
   if (!error) {
     const userId = data?.user?.id;
-    if (!userId) return 'unconfirmed';
+    if (!userId) return { kind: 'unconfirmed' };
     writeSpent(code, userId);
-    return 'signed-in';
+    return { kind: 'exchanged', userId };
   }
-  if (error.code && RECOGNIZED.has(error.code)) return 'confirmed';
-  if (error.code && UNCHECKED.has(error.code)) return 'unconfirmed';
+  if (error.code && RECOGNIZED.has(error.code)) return { kind: 'confirmed' };
+  if (error.code && UNCHECKED.has(error.code)) return { kind: 'unconfirmed' };
   throw error;
 }

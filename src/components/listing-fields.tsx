@@ -1,6 +1,6 @@
 import * as Location from 'expo-location';
 import { openBrowserAsync } from 'expo-web-browser';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { FilterChip } from '@/components/filter-chip';
@@ -26,8 +26,14 @@ export type FieldsProps = {
   busy?: boolean;
 };
 
+export type BasicsFieldsProps = FieldsProps & {
+  amenities?: ReturnType<typeof useAmenities>;
+};
+
 /** Title, type, description, house rules and amenities (FR9). */
-export function BasicsFields({ form, errors, set, busy }: FieldsProps) {
+export function BasicsFields({ form, errors, set, busy, amenities }: BasicsFieldsProps) {
+  const onToggleAmenity = (id: string) =>
+    set('amenityIds', form.amenityIds.includes(id) ? form.amenityIds.filter((a) => a !== id) : [...form.amenityIds, id]);
   return (
     <>
       <TextField label="Title" value={form.title} onChangeText={(v) => set('title', v)} error={errors.title}
@@ -44,16 +50,35 @@ export function BasicsFields({ form, errors, set, busy }: FieldsProps) {
         optional multiline maxLength={LIMITS.description} editable={!busy} placeholder="What’s the place like? What’s nearby?" />
       <TextField label="House rules" value={form.houseRules} onChangeText={(v) => set('houseRules', v)} error={errors.houseRules}
         optional multiline maxLength={LIMITS.houseRules} placeholder="e.g. Curfew at 10 PM, no pets" editable={!busy} />
-      <Amenities selected={form.amenityIds} disabled={busy}
-        onToggle={(id) => set('amenityIds', form.amenityIds.includes(id) ? form.amenityIds.filter((a) => a !== id) : [...form.amenityIds, id])} />
+      {amenities ? (
+        <AmenitiesView amenities={amenities} selected={form.amenityIds} disabled={busy} onToggle={onToggleAmenity} />
+      ) : (
+        <AmenitiesLoader selected={form.amenityIds} disabled={busy} onToggle={onToggleAmenity} />
+      )}
     </>
   );
 }
 
 /** Opens a web page: a new tab on web, the in-app browser on native. */
 async function openExternal(url: string) {
-  if (Platform.OS === 'web') window.open(url, '_blank', 'noopener');
+  if (Platform.OS === 'web') window.open(url, '_blank', 'noopener,noreferrer');
   else await openBrowserAsync(url);
+}
+
+const LOCATION_TIMEOUT_MS = 15_000;
+
+function getWebPosition(): Promise<{ latitude: number; longitude: number }> {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      reject(new Error('unsupported'));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => resolve(position.coords),
+      (error) => reject(error),
+      { enableHighAccuracy: true, timeout: LOCATION_TIMEOUT_MS, maximumAge: 30_000 },
+    );
+  });
 }
 
 /**
@@ -61,26 +86,73 @@ async function openExternal(url: string) {
  * device's location, and the owner checks it on a map before it counts.
  */
 export function LocationFields({ form, errors, set, busy }: FieldsProps) {
+  const mounted = useRef(true);
   const [locating, setLocating] = useState(false);
   const [locateError, setLocateError] = useState<string | null>(null);
   const point = parseLocation(form.coordinates);
   const map = point ? mapUrl(point) : null;
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const locate = async () => {
     setLocateError(null);
     setLocating(true);
+    if (Platform.OS === 'web') {
+      try {
+        const coords = await getWebPosition();
+        if (mounted.current) set('coordinates', formatCoordinates(coords));
+      } catch (error) {
+        if (!mounted.current) return;
+        const code = typeof error === 'object' && error !== null && 'code' in error ? (error as { code: number }).code : null;
+        if (code === 1) {
+          setLocateError('Location access is off. Allow location in your browser, or paste coordinates instead.');
+        } else if (code === 3) {
+          setLocateError('Finding your location took too long. Try again, or paste coordinates instead.');
+        } else {
+          setLocateError('Couldn’t get your location. Paste coordinates or a full Google Maps URL instead.');
+        }
+      } finally {
+        if (mounted.current) setLocating(false);
+      }
+      return;
+    }
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        setLocateError('Location access is off. Paste a Google Maps link instead.');
+      const servicesOn = await Location.hasServicesEnabledAsync();
+      if (!mounted.current) return;
+      if (!servicesOn) {
+        setLocateError('Location services are turned off on your device. Turn them on in settings, or paste coordinates instead.');
         return;
       }
-      const position = await Location.getCurrentPositionAsync({});
-      set('coordinates', formatCoordinates(position.coords));
-    } catch {
-      setLocateError('Couldn’t get your location. Paste a Google Maps link instead.');
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (!mounted.current) return;
+      if (status !== 'granted') {
+        setLocateError('Location access is off. Paste coordinates or a full Google Maps URL instead.');
+        return;
+      }
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), LOCATION_TIMEOUT_MS);
+      });
+      const position = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+        timeout,
+      ]);
+      if (mounted.current) set('coordinates', formatCoordinates(position.coords));
+    } catch (error) {
+      if (!mounted.current) return;
+      const timedOut = error instanceof Error && error.message === 'timeout';
+      setLocateError(
+        timedOut
+          ? 'Finding your location took too long. Try again, or paste coordinates instead.'
+          : 'Couldn’t get your location. Paste coordinates or a full Google Maps URL instead.',
+      );
     } finally {
-      setLocating(false);
+      if (timer) clearTimeout(timer);
+      if (mounted.current) setLocating(false);
     }
   };
 
@@ -92,8 +164,8 @@ export function LocationFields({ form, errors, set, busy }: FieldsProps) {
         hint="A general area, e.g. Sapa, Miagao." maxLength={LIMITS.area} editable={!busy} />
       <View style={styles.group}>
         <TextField label="Map pin" value={form.coordinates} onChangeText={(v) => set('coordinates', v)} error={errors.coordinates}
-          hint="Open the place in Google Maps, tap Share, and paste the link here."
-          placeholder="Google Maps link" autoCapitalize="none" autoCorrect={false} editable={!busy} />
+          hint="Long-press the place in Google Maps to copy its coordinates (e.g. 10.6435, 122.2285), or paste a full browser Google Maps URL. Short maps.app.goo.gl share links don’t include coordinates."
+          placeholder="10.6435, 122.2285 or full Google Maps URL" autoCapitalize="none" autoCorrect={false} editable={!busy} />
         <Button variant="secondary" icon="locate" label="Use my current location" busy={locating} disabled={busy}
           accessibilityHint="Use this when you are at the place" onPress={() => void locate()} />
         {locateError ? <ThemedText type="caption" themeColor="danger" accessibilityLiveRegion="polite">{locateError}</ThemedText> : null}
@@ -139,8 +211,15 @@ export function PriceFields({ form, errors, set, busy }: FieldsProps) {
   );
 }
 
-function Amenities({ selected, onToggle, disabled }: { selected: string[]; onToggle: (id: string) => void; disabled?: boolean }) {
-  const { rows, status, retry } = useAmenities();
+function AmenitiesLoader({ selected, onToggle, disabled }: { selected: string[]; onToggle: (id: string) => void; disabled?: boolean }) {
+  const amenities = useAmenities();
+  return <AmenitiesView amenities={amenities} selected={selected} onToggle={onToggle} disabled={disabled} />;
+}
+
+function AmenitiesView({ amenities, selected, onToggle, disabled }: {
+  amenities: ReturnType<typeof useAmenities>; selected: string[]; onToggle: (id: string) => void; disabled?: boolean;
+}) {
+  const { rows, status, retry } = amenities;
   return (
     <View style={styles.group}>
       <ThemedText type="smallBold">Amenities <ThemedText type="small" themeColor="textSecondary">(optional)</ThemedText></ThemedText>

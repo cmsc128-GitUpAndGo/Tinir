@@ -219,21 +219,67 @@ function AmenitiesLoader({ selected, onToggle, disabled }: { selected: string[];
 function AmenitiesView({ amenities, selected, onToggle, disabled }: {
   amenities: ReturnType<typeof useAmenities>; selected: string[]; onToggle: (id: string) => void; disabled?: boolean;
 }) {
+  const [query, setQuery] = useState('');
   const { rows, status, retry } = amenities;
+  const term = query.trim().toLowerCase();
+  const available = rows.filter((row) => !selected.includes(row.id));
+  const matches = available.filter((row) => row.name.toLowerCase().includes(term));
+
+  function addAmenity(id: string) {
+    onToggle(id);
+    setQuery('');
+  }
+
+  function addMatchingAmenity(value: string) {
+    const match = available.find((row) => row.name.toLowerCase() === value.trim().toLowerCase());
+    if (disabled || !match) return false;
+    addAmenity(match.id);
+    return true;
+  }
+
   return (
     <View style={styles.group}>
-      <ThemedText type="smallBold">Amenities <ThemedText type="small" themeColor="textSecondary">(optional)</ThemedText></ThemedText>
+      {(status !== 'ready' || rows.length === 0) && (
+        <ThemedText type="smallBold">Amenities <ThemedText type="small" themeColor="textSecondary">(optional)</ThemedText></ThemedText>
+      )}
       {status === 'loading' && <ThemedText type="small" themeColor="textSecondary">Loading amenities…</ThemedText>}
-      {status === 'error' && (
+      {(status === 'error' || (status === 'ready' && rows.length === 0)) && (
         <View style={styles.chips}>
-          <ThemedText type="small" themeColor="textSecondary">Couldn’t load amenities.</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {status === 'error' ? 'Couldn’t load amenities.' : 'No amenities are available right now.'}
+          </ThemedText>
           <Button compact variant="ghost" label="Try again" onPress={retry} />
         </View>
       )}
-      {status === 'ready' && (
-        <View style={styles.chips}>
-          {rows.map((row) => <FilterChip key={row.id} label={row.name} selected={selected.includes(row.id)} onPress={() => !disabled && onToggle(row.id)} />)}
-        </View>
+      {status === 'ready' && rows.length > 0 && (
+        <>
+          <TextField label="Amenities" optional value={query} placeholder="Search amenities" editable={!disabled}
+            autoCorrect={false} returnKeyType="done" submitBehavior="submit"
+            onChangeText={(value) => {
+              if (!value.endsWith(' ') || !addMatchingAmenity(value)) setQuery(value);
+            }}
+            onSubmitEditing={({ nativeEvent }) => { addMatchingAmenity(nativeEvent.text); }} />
+          {selected.length > 0 && (
+            <View style={styles.chips}>
+              {rows.filter((row) => selected.includes(row.id)).map((row) => (
+                <FilterChip key={row.id} label={row.name} selected removable role="button" disabled={disabled}
+                  accessibilityLabel={`Remove ${row.name}`} onPress={() => onToggle(row.id)} />
+              ))}
+            </View>
+          )}
+          {matches.length > 0 ? (
+            <View style={styles.chips}>
+              {matches.map((row) => (
+                <FilterChip key={row.id} label={row.name} selected={false} role="button" disabled={disabled}
+                  accessibilityLabel={`Add ${row.name}`} onPress={() => addAmenity(row.id)} />
+              ))}
+            </View>
+          ) : term ? (
+            <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
+              No matching amenities to add.
+            </ThemedText>
+          ) : null}
+        </>
       )}
     </View>
   );

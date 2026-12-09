@@ -106,6 +106,11 @@ Stop Expo with `Ctrl+C` and stop Supabase with `npm run backend:stop`. Stopping 
 
 Local setup uses Docker and Mailpit. For a release, see [hosted Supabase setup](docs/BACKEND.md#link-a-hosted-project-later) for HTTPS, SMTP, and Auth redirects.
 
+## Release builds
+
+- **Web** uses `vercel.json` to export and serve the Expo app. Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in the Vercel Production environment before building.
+- **Android** uses the `production` profile in `eas.json` to build an installable APK with the hosted Supabase URL and publishable key. Link the checkout to the team's Expo project, then run `npx eas-cli@latest build --platform android --profile production`.
+
 ## Project layout
 
 ```text

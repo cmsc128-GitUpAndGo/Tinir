@@ -8,6 +8,7 @@
     "scheme": "tinir",
     "userInterfaceStyle": "automatic",
     "android": {
+      "package": "com.gitupandgo.tinir",
       "adaptiveIcon": {
         "backgroundColor": "#1A6DDB",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -18,7 +19,7 @@
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [

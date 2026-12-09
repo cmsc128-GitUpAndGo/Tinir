@@ -1,0 +1,103 @@
+name: Build release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published release tag (for example, v1.0.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apk-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Validate published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Enter a release tag such as v1.0.0."
+            exit 1
+          fi
+
+          gh release view "$RELEASE_TAG" --json isDraft,assets |
+            jq -e --arg apk "tinir-${RELEASE_TAG}.apk" '
+              if .isDraft then error("Publish the release first.")
+              elif any(.assets[]; .name == $apk) then error("The release already has this APK.")
+              else true
+              end
+            '
+
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Verify app version and link Expo project
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const config = require('./app.json');
+          const { expo } = config;
+
+          if (`v${expo.version}` !== process.env.RELEASE_TAG) {
+            throw new Error(`App version ${expo.version} must match ${process.env.RELEASE_TAG}.`);
+          }
+
+          // Release tags before Expo project linking need the same project for signing.
+          expo.owner ??= 'dejely';
+          expo.extra ??= {};
+          expo.extra.eas ??= {};
+          expo.extra.eas.projectId ??= 'c11bd2d5-4209-44cb-9f25-3187984b65ee';
+          fs.writeFileSync('app.json', JSON.stringify(config, null, 2) + '\n');
+          NODE
+
+      - run: npm ci
+
+      - name: Build and download APK
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [[ -z "$EXPO_TOKEN" ]]; then
+            echo "::error::Configure the EXPO_TOKEN repository secret for the Tinir Expo project."
+            exit 1
+          fi
+
+          npx --yes eas-cli@28.2.0 build --platform android --profile production \
+            --non-interactive --wait --json > "$RUNNER_TEMP/android-build.json"
+
+          artifact_url=$(jq -er --arg commit "$(git rev-parse HEAD)" --arg version "${RELEASE_TAG#v}" '
+            .[0] |
+            select(.status == "FINISHED" and .gitCommitHash == $commit and .appVersion == $version) |
+            (.artifacts.applicationArchiveUrl // .artifacts.buildUrl) |
+            select(startswith("https://"))
+          ' "$RUNNER_TEMP/android-build.json")
+          apk="$RUNNER_TEMP/tinir-${RELEASE_TAG}.apk"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            --proto-redir '=https' --output "$apk" "$artifact_url"
+          unzip -p "$apk" AndroidManifest.xml > /dev/null
+
+      - name: Attach APK to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/tinir-${RELEASE_TAG}.apk"

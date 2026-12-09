@@ -1,0 +1,15 @@
+{
+  "build": {
+    "production": {
+      "environment": "production",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://qnbdqsendwnmyxemdmqh.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_q1T0vU-NVeZekjqIiR1eBw__MnQDObf"
+      }
+    }
+  }
+}

@@ -13,9 +13,14 @@ for (const [name, module] of [['supabase','@supabase/supabase-js'], ['magick','@
 }
 console.log('Prepared pinned WASM and bundled function dependencies; Edge workers need no npm network access.');
 
-// Fedora SELinux otherwise denies the Edge Runtime read access to this bind mount.
+// SELinux requires Docker-readable sources and a writable mount for the deploy bundle.
 if (process.platform === 'linux') {
   let enforcing = false;
   try { enforcing = execFileSync('getenforce', { encoding: 'utf8', stdio: ['ignore','pipe','ignore'] }).trim() === 'Enforcing'; } catch { /* SELinux is absent on most hosts. */ }
-  if (enforcing) execFileSync('chcon', ['-R','-t','container_file_t','supabase/functions'], { stdio: 'inherit' });
+  if (enforcing) {
+    execFileSync('chcon', ['-R','-t','container_file_t','supabase/functions'], { stdio: 'inherit' });
+    // The CLI creates a fresh output directory here for each deploy, inheriting this label.
+    mkdirSync('supabase/.temp', { recursive: true });
+    execFileSync('chcon', ['-t','container_file_t','supabase/.temp'], { stdio: 'inherit' });
+  }
 }

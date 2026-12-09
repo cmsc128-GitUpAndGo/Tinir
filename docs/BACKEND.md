@@ -16,7 +16,7 @@ npm run backend:types
 npm start
 ```
 
-`backend:start` prepares WASM and bundles pinned Edge dependencies, then starts the minimal Supabase stack. On enforcing SELinux systems the helper labels `supabase/functions` as `container_file_t` so the Edge Runtime can read the bind mount. To restore the default label after stopping, run `restorecon -R supabase/functions`.
+`backend:start` prepares WASM and bundles pinned Edge dependencies, then starts the minimal Supabase stack. On enforcing SELinux systems the helper labels `supabase/functions` for Docker reads and `supabase/.temp` so the CLI's new deploy bundle directories inherit a writable label. To restore the default labels after stopping, run `restorecon -R supabase/functions supabase/.temp`.
 
 The first start downloads Docker images and applies migrations/seeds. Subsequent starts preserve the local data volume. `backend:env` creates ignored `.env.local` containing only the API URL and publishable/legacy anon key; it refuses to overwrite an existing file unless explicitly called with `--force`. Never put a secret/service-role key or database password in an `EXPO_PUBLIC_` variable.
 

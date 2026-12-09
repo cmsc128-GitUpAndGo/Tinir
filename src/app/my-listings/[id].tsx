@@ -341,7 +341,7 @@ function StoredPhotos({ listing, archived, disabled, error, onBusyChange, onChan
     for (const [index, photo] of usable.entries()) {
       setUploading({ index: index + 1, total: usable.length });
       try {
-        const { id } = await media.upload(listing.id, photo.file ?? { uri: photo.uri, name: photo.name, type: photo.type });
+        const { id } = await media.upload(listing.id, photo.file ?? { uri: photo.uri });
         added.push({ id, sort_order: (photos.at(-1)?.sort_order ?? -1) + 1 + added.length });
       } catch (failure) {
         notify(`A photo didn’t upload. ${backendError(failure).error.message}`);

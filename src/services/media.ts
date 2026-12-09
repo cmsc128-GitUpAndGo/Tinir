@@ -14,12 +14,19 @@ async function invoke<T>(body: object | FormData, headers?: Record<string, strin
   return data as T;
 }
 export const media = {
-  // Async so the size check rejects like a server failure instead of throwing synchronously.
-  upload: async (listingId: string, file: Blob | { uri: string; name: string; type: string }) => {
-    if ('size' in file && file.size > 5 * 1024 * 1024) throw new BackendError('INVALID_INPUT', 'Photos must be 5 MB or smaller.');
+  upload: async (listingId: string, source: Blob | { uri: string }) => {
+    let file: Blob;
+    if ('uri' in source) {
+      const { File } = await import('expo-file-system');
+      // Expo's native fetch accepts a File in FormData. It rejects React Native's URI-only parts.
+      file = new File(source.uri);
+    } else {
+      file = source;
+    }
+    if (file.size > 5 * 1024 * 1024) throw new BackendError('INVALID_INPUT', 'Photos must be 5 MB or smaller.');
     const form = new FormData();
     form.append('listing_id', listingId);
-    form.append('file', file as Blob);
+    form.append('file', file);
     return invoke<{ id: string }>(form);
   },
   url: async (id: string) => {

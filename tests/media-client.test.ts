@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mock = vi.hoisted(() => ({ invoke: vi.fn() }));
+const mock = vi.hoisted(() => ({ invoke: vi.fn(), openFile: vi.fn() }));
 vi.mock('@/lib/supabase/client', () => ({ getSupabase: () => ({ functions: { invoke: mock.invoke } }) }));
+vi.mock('expo-file-system', () => ({
+  File: class extends File {
+    constructor(uri: string) {
+      const name = mock.openFile(uri);
+      super([new Uint8Array(128)], name, { type: 'image/jpeg' });
+    }
+  },
+}));
 
 import { BackendError } from '../src/services/errors';
 import { media } from '../src/services/media';
@@ -11,6 +19,7 @@ describe('media client (FR9, NFR5, NFR12)', () => {
 
   beforeEach(() => {
     mock.invoke.mockReset();
+    mock.openFile.mockReset();
     process.env.EXPO_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:54321';
   });
 
@@ -36,6 +45,20 @@ describe('media client (FR9, NFR5, NFR12)', () => {
     expect(fnName).toBe('media');
     expect(options.body).toBeInstanceOf(FormData);
     expect((options.body as FormData).get('listing_id')).toBe('listing-1');
+  });
+
+  it('opens a native picker URI as a file before adding it to the multipart body', async () => {
+    const uri = 'file:///cache/ImagePicker/room.jpg';
+    mock.openFile.mockReturnValue('room.jpg');
+    mock.invoke.mockResolvedValue({ data: { id: 'photo-1' }, error: null });
+
+    await media.upload('listing-1', { uri });
+
+    expect(mock.openFile).toHaveBeenCalledWith(uri);
+    const [, options] = mock.invoke.mock.calls[0];
+    expect((options.body as FormData).get('file')).toMatchObject({
+      name: 'room.jpg', type: 'image/jpeg', size: 128,
+    });
   });
 
   it('unwraps structured JSON error responses from the media function', async () => {

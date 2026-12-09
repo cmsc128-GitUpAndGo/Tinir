@@ -9,16 +9,18 @@ import { useTheme } from '@/hooks/use-theme';
  * A toggle chip. `role` says whether it is one choice of several or an independent option. With `removable`
  * a selected chip shows a close mark and reads as "Remove …", for the active-filter row.
  */
-export function FilterChip({ label, selected, onPress, role = 'checkbox', removable, icon, accessibilityLabel }: {
+export function FilterChip({ label, selected, onPress, role = 'checkbox', removable, icon, accessibilityLabel, disabled }: {
   label: string; selected: boolean; onPress: () => void; role?: 'checkbox' | 'radio' | 'button'; removable?: boolean; icon?: IconName;
   accessibilityLabel?: string;
+  disabled?: boolean;
 }) {
   const theme = useTheme();
   return (
     <Pressable
       accessibilityRole={role}
-      accessibilityState={role === 'button' ? undefined : { checked: selected }}
+      accessibilityState={{ disabled, checked: role === 'button' ? undefined : selected }}
       accessibilityLabel={accessibilityLabel ?? (removable ? `Remove filter: ${label}` : label)}
+      disabled={disabled}
       onPress={onPress}
       hitSlop={{ top: 4, bottom: 4 }}
       style={({ pressed }) => [

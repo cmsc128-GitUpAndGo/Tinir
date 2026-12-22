@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
   value: { maxWidth: '55%', textAlign: 'right' },
   pressed: { opacity: 0.7 },
   avatar: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
-  cardSkeleton: { borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden' },
-  cardPhoto: { aspectRatio: 2 },
+  cardSkeleton: { borderWidth: 1, borderRadius: Radius.card, overflow: 'hidden' },
+  cardPhoto: { aspectRatio: 1.6 },
   cardBody: { padding: Spacing.three, gap: Spacing.two, minHeight: TouchTarget },
 });

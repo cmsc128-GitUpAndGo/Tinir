@@ -15,7 +15,7 @@ export function FactGrid({ children }: { children: ReactNode }) {
 export function Fact({ value, label, tone }: { value: ReactNode; label: string; tone?: ThemeColor }) {
   const theme = useTheme();
   return (
-    <View style={[styles.fact, { backgroundColor: theme.backgroundElement }]}>
+    <View style={[styles.fact, { backgroundColor: theme.background, borderColor: theme.border }]}>
       {typeof value === 'string' ? <ThemedText type="smallBold" themeColor={tone}>{value}</ThemedText> : value}
       <ThemedText type="caption" themeColor="textSecondary">{label}</ThemedText>
     </View>
@@ -24,5 +24,5 @@ export function Fact({ value, label, tone }: { value: ReactNode; label: string; 
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  fact: { flexGrow: 1, flexBasis: '45%', minWidth: 0, borderRadius: Radius.md, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, gap: 2 },
+  fact: { flexGrow: 1, flexBasis: '45%', minWidth: 0, borderRadius: Radius.md, borderWidth: 1, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, gap: 2 },
 });

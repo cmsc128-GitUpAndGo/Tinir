@@ -1,12 +1,13 @@
 import { router, type Href } from 'expo-router';
 import Head from 'expo-router/head';
 import type { ReactElement, ReactNode } from 'react';
-import { ScrollView, StyleSheet, View, type RefreshControlProps } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View, type RefreshControlProps } from 'react-native';
 
 import { IconButton } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { SiteFooter } from '@/components/ui/brand';
+import { MaxContentWidth, Spacing, type ThemeColor } from '@/constants/theme';
 import { useChromeInsets } from '@/hooks/use-chrome-insets';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -39,7 +40,7 @@ export function ScreenTitle({ title, subtitle, action }: { title: string; subtit
   return (
     <View style={styles.titleBlock}>
       <View style={styles.titleRow}>
-        <ThemedText type="title" accessibilityRole="header" style={styles.flex}>{title}</ThemedText>
+        <ThemedText type="title" themeColor="primary" accessibilityRole="header" style={styles.flex}>{title}</ThemedText>
         {action}
       </View>
       {subtitle ? <ThemedText type="small" themeColor="textSecondary">{subtitle}</ThemedText> : null}
@@ -47,17 +48,22 @@ export function ScreenTitle({ title, subtitle, action }: { title: string; subtit
   );
 }
 
-/** A bar pinned to the bottom of a screen for its main actions. */
-export function ActionBar({ children }: { children: ReactNode }) {
+/** A bar pinned to the bottom of a screen for its main actions, its buttons kept to the content width. */
+export function ActionBar({ children, width = MaxContentWidth }: { children: ReactNode; width?: number }) {
   const theme = useTheme();
-  return <View style={[styles.actionBar, { borderTopColor: theme.border, backgroundColor: theme.background }]}>{children}</View>;
+  return (
+    <View style={[styles.actionBar, { borderTopColor: theme.border, backgroundColor: theme.background }]}>
+      <View style={[styles.actionRow, { maxWidth: width }]}>{children}</View>
+    </View>
+  );
 }
 
 /**
  * Standard screen layout: optional app header, scrolling content capped at `width`, and an optional action
- * bar that stays above the tab bar. `pageTitle` names the browser tab on web.
+ * bar that stays above the tab bar. `pageTitle` names the browser tab on web, where the scroll ends with the
+ * site footer from the wireframes unless the screen has its own action bar.
  */
-export function Screen({ pageTitle, header, children, footer, width = MaxContentWidth, tabs = true, refreshControl, flush }: {
+export function Screen({ pageTitle, header, children, footer, width = MaxContentWidth, tabs = true, refreshControl, flush, canvas, background }: {
   pageTitle: string;
   header?: ReactNode;
   children: ReactNode;
@@ -68,10 +74,16 @@ export function Screen({ pageTitle, header, children, footer, width = MaxContent
   refreshControl?: ReactElement<RefreshControlProps>;
   /** Content runs to the screen edges and top, for photo-led screens. */
   flush?: boolean;
+  /** A soft grey backdrop so white cards stand out, as on the owner pages in the wireframes. */
+  canvas?: boolean;
+  /** Any other backdrop colour, such as the green wash behind the auth card. */
+  background?: ThemeColor;
 }) {
   const chrome = useChromeInsets({ tabs });
+  const theme = useTheme();
+  const siteFooter = Platform.OS === 'web' && !footer && tabs;
   return (
-    <ThemedView style={[styles.screen, { paddingTop: flush ? 0 : chrome.top }]}>
+    <ThemedView style={[styles.screen, { paddingTop: flush ? 0 : chrome.top }, canvas && { backgroundColor: theme.canvas }, background && { backgroundColor: theme[background] }]}>
       <PageTitle title={pageTitle} />
       {header}
       <ScrollView
@@ -79,12 +91,11 @@ export function Screen({ pageTitle, header, children, footer, width = MaxContent
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         refreshControl={refreshControl}
-        contentContainerStyle={[
-          styles.content,
-          { maxWidth: width, paddingBottom: (footer ? 0 : chrome.bottom) + Spacing.five },
-          flush && styles.flush,
-        ]}>
-        {children}
+        contentContainerStyle={[styles.scroll, { paddingBottom: siteFooter ? 0 : (footer ? 0 : chrome.bottom) + Spacing.five }]}>
+        <View style={[styles.content, { maxWidth: width, paddingTop: header ? Spacing.two : chrome.gap }, flush && styles.flush]}>
+          {children}
+        </View>
+        {siteFooter ? <SiteFooter bottomInset={chrome.bottom} /> : null}
       </ScrollView>
       {footer ? <View style={{ paddingBottom: chrome.bottom }}>{footer}</View> : null}
     </ThemedView>
@@ -94,7 +105,8 @@ export function Screen({ pageTitle, header, children, footer, width = MaxContent
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   flex: { flex: 1 },
-  content: { width: '100%', alignSelf: 'center', paddingHorizontal: Spacing.three, paddingTop: Spacing.two, gap: Spacing.four },
+  scroll: { flexGrow: 1 },
+  content: { flexGrow: 1, width: '100%', alignSelf: 'center', paddingHorizontal: Spacing.three, gap: Spacing.four },
   flush: { paddingHorizontal: 0, paddingTop: 0 },
   header: { height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.two, gap: Spacing.two },
   side: { minWidth: 48, flexDirection: 'row', alignItems: 'center' },
@@ -102,8 +114,6 @@ const styles = StyleSheet.create({
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 16 },
   titleBlock: { gap: Spacing.one },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
-  actionBar: {
-    flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.three,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
+  actionBar: { paddingHorizontal: Spacing.three, paddingVertical: Spacing.three, borderTopWidth: StyleSheet.hairlineWidth },
+  actionRow: { width: '100%', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
 });

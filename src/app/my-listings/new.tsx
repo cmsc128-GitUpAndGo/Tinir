@@ -4,20 +4,22 @@ import { useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { Button, Notice } from '@/components/form';
+import { ListingCard } from '@/components/listing-card';
 import { BasicsFields, LocationFields, PriceFields } from '@/components/listing-fields';
 import { PhotoPicker } from '@/components/photo-picker';
 import { RoleGate } from '@/components/role-gate';
 import { ActionBar, AppHeader, goBack, Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Icon } from '@/components/ui/icon';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/parts';
-import { FormWidth, Radius, Spacing } from '@/constants/theme';
+import { FormWidth, ListingFormWidth, Radius, Spacing } from '@/constants/theme';
+import { useAmenities } from '@/hooks/use-amenities';
 import { useTheme } from '@/hooks/use-theme';
 import { listings } from '@/services/backend';
-import type { ManagedListing } from '@/services/contracts';
+import type { Listing, ManagedListing } from '@/services/contracts';
 import { markListingsChanged } from '@/services/listing-changes';
 import { emptyListing, LISTING_STEPS, stepErrors, validateDraft, validateListing, type ListingErrors, type ListingForm, type PickedPhoto } from '@/services/listing-form';
-import { priceLabel, propertyTypeLabel } from '@/services/listing-format';
 import { initialProgress, publishListing, saveDraft, type PublishApi, type PublishProgress, type PublishStep } from '@/services/listing-publish';
 import { centavos } from '@/services/listing-search';
 import { media } from '@/services/media';
@@ -48,6 +50,7 @@ const firstStepWith = (errors: ListingErrors) => LISTING_STEPS.findIndex((_, ind
 
 /** Four steps, each checked before Continue; the last uploads photos and publishes (FR9, NFR12). */
 function NewListing() {
+  const theme = useTheme();
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<ListingForm>(emptyListing);
   const [errors, setErrors] = useState<ListingErrors>({});
@@ -58,6 +61,10 @@ function NewListing() {
   const [saved, setSaved] = useState<PublishProgress>(initialProgress);
   const [savingDraft, setSavingDraft] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<'leave' | 'publish' | null>(null);
+  // What the server already has: nothing at first, then the form as it was when the draft was last saved.
+  const [savedForm, setSavedForm] = useState(() => JSON.stringify(emptyListing));
+  const dirty = JSON.stringify(form) !== savedForm;
 
   const set = <K extends keyof ListingForm>(key: K, value: ListingForm[K]) => {
     setForm((current) => ({
@@ -121,6 +128,7 @@ function NewListing() {
     setSaved(result.progress);
     if (result.status === 'saved') {
       markListingsChanged();
+      setSavedForm(JSON.stringify(form));
       setPhase({ kind: 'draftSaved' });
       return;
     }
@@ -128,7 +136,13 @@ function NewListing() {
     setDraftError(result.message);
   };
 
-  const back = () => (step > 0 ? setStep(step - 1) : goBack('/my-listings'));
+  const leave = () => (dirty ? setConfirm('leave') : goBack('/my-listings'));
+  const back = () => (step > 0 ? setStep(step - 1) : leave());
+  const askPublish = () => {
+    const checked = validateListing(form);
+    if (!checked.ok) { void publish(); return; }
+    setConfirm('publish');
+  };
 
   if (phase.kind === 'publishing') return <Publishing step={phase.step} total={form.photos.length} />;
   if (phase.kind === 'published') return <Published listing={phase.listing} cover={form.photos[0]?.uri} />;
@@ -152,80 +166,93 @@ function NewListing() {
     <Screen
       // A new step starts at the top of the page.
       key={step}
-      pageTitle="New listing"
-      width={FormWidth}
+      pageTitle="Add a listing"
+      width={ListingFormWidth}
+      canvas
       header={(
-        <>
-          <AppHeader title="New listing" back={back} backLabel={step > 0 ? 'Previous step' : 'Back to my listings'}
-            right={(
-              <Button compact variant="secondary" label="Save draft" busy={savingDraft}
-                accessibilityHint="Keeps it in My listings. Only you can see a draft."
-                onPress={() => void saveAsDraft()} />
-            )} />
-          <StepBar step={step} />
-        </>
+        <AppHeader back={back} backLabel={step > 0 ? 'Previous step' : 'Back to my listings'}
+          right={<Button compact variant="ghost" label="Cancel" accessibilityLabel="Cancel adding this listing" onPress={leave} />} />
       )}
       footer={(
-        <ActionBar>
-          {step > 0 ? <View style={styles.flex}><Button variant="secondary" label="Back" disabled={savingDraft} onPress={back} /></View> : null}
+        <ActionBar width={ListingFormWidth}>
+          <View style={styles.flex}><Button variant="secondary" label="Back" disabled={savingDraft} onPress={back} /></View>
+          <View style={styles.flex}>
+            <Button variant="secondary" label="Save as draft" busy={savingDraft}
+              accessibilityHint="Keeps it in My listings. Only you can see a draft." onPress={() => void saveAsDraft()} />
+          </View>
           <View style={styles.flex}>
             {last
-              ? <Button label="Publish" disabled={savingDraft} onPress={() => void publish()} />
-              : <Button label="Continue" disabled={savingDraft} onPress={next} />}
+              ? <Button label="Publish" disabled={savingDraft} onPress={askPublish} />
+              : <Button label="Next" disabled={savingDraft} onPress={next} />}
           </View>
         </ActionBar>
       )}>
       <View style={styles.stepHead}>
-        <ThemedText type="caption" themeColor="textSecondary">Step {step + 1} of {LISTING_STEPS.length}</ThemedText>
-        <ThemedText type="title" accessibilityRole="header">{LISTING_STEPS[step].title}</ThemedText>
+        <ThemedText type="title" themeColor="primary" accessibilityRole="header" style={styles.pageTitle}>Add a listing</ThemedText>
+        <StepBar step={step} />
       </View>
-      {Object.values(errors).some(Boolean) ? <Notice tone="error">Some details need fixing. They’re marked below.</Notice> : null}
-      {draftError ? <Notice tone="error">{`Couldn’t save the draft. ${draftError}`}</Notice> : null}
-      {step === 0 && <BasicsFields {...fieldProps} />}
-      {step === 1 && <LocationFields {...fieldProps} />}
-      {step === 2 && <PriceFields {...fieldProps} />}
-      {step === 3 && (
-        <>
-          <PhotoPicker photos={form.photos} onChange={(photos) => set('photos', photos)} error={errors.photos}
-            status={{ uploaded: saved.uploaded, errors: photoErrors }} />
-          <Preview form={form} />
-        </>
-      )}
+      <View style={[styles.card, { backgroundColor: theme.background, borderColor: theme.border }]}>
+        <ThemedText type="subtitle" accessibilityRole="header">{LISTING_STEPS[step].title}</ThemedText>
+        {Object.values(errors).some(Boolean) ? <Notice tone="error">Some details need fixing. They’re marked below.</Notice> : null}
+        {draftError ? <Notice tone="error">{`Couldn’t save the draft. ${draftError}`}</Notice> : null}
+        {step === 0 && <BasicsFields {...fieldProps} />}
+        {step === 1 && <LocationFields {...fieldProps} />}
+        {step === 2 && <PriceFields {...fieldProps} />}
+        {step === 3 && (
+          <>
+            <PhotoPicker photos={form.photos} onChange={(photos) => set('photos', photos)} error={errors.photos}
+              status={{ uploaded: saved.uploaded, errors: photoErrors }} />
+            <Preview form={form} />
+          </>
+        )}
+      </View>
+      <ConfirmDialog visible={confirm === 'leave'} icon="warning" tone="warning" title="Leave without saving?"
+        body={saved.draftId
+          ? 'Your draft is in My listings, but changes since it was last saved will be lost.'
+          : 'This listing isn’t finished. If you leave now, what you entered is lost. Save it as a draft to finish later.'}
+        secondary={{ label: 'Leave page', onPress: () => { setConfirm(null); goBack('/my-listings'); } }}
+        primary={{ label: 'Keep adding', onPress: () => setConfirm(null) }} onClose={() => setConfirm(null)} />
+      <ConfirmDialog visible={confirm === 'publish'} icon="check" title="Ready to publish your listing?"
+        body="Check the details first. Once published, students can find and inquire about this listing right away. You can edit it or take it down later."
+        secondary={{ label: 'Go back', onPress: () => setConfirm(null) }}
+        primary={{ label: 'Yes, publish', onPress: () => { setConfirm(null); void publish(); } }} onClose={() => setConfirm(null)} />
     </Screen>
   );
 }
 
+/** The wireframes' labelled progress: one bar per step, filled up to the current one. */
 function StepBar({ step }: { step: number }) {
   const theme = useTheme();
   return (
-    <View style={[styles.bar, { backgroundColor: theme.backgroundSelected }]} accessibilityRole="progressbar"
-      accessibilityValue={{ min: 1, max: LISTING_STEPS.length, now: step + 1, text: `Step ${step + 1} of ${LISTING_STEPS.length}` }}>
-      <View style={[styles.barFill, { backgroundColor: theme.primary, width: `${((step + 1) / LISTING_STEPS.length) * 100}%` }]} />
+    <View style={styles.steps} accessibilityRole="progressbar"
+      accessibilityValue={{ min: 1, max: LISTING_STEPS.length, now: step + 1, text: `Step ${step + 1} of ${LISTING_STEPS.length}, ${LISTING_STEPS[step].label}` }}>
+      {LISTING_STEPS.map((item, index) => (
+        <View key={item.label} style={styles.stepItem}>
+          <View style={[styles.stepBar, { backgroundColor: index <= step ? theme.primary : theme.backgroundSelected }]} />
+          <ThemedText type="caption" themeColor={index <= step ? 'primary' : 'textSecondary'} style={index === step && styles.bold} numberOfLines={2}>
+            {index + 1}. {item.label}
+          </ThemedText>
+        </View>
+      ))}
     </View>
   );
 }
 
 /** How the card will look to students, from what the owner has entered so far. */
 function Preview({ form }: { form: ListingForm }) {
-  const theme = useTheme();
+  const { rows } = useAmenities();
   const amount = centavos(form.price);
   const validAmount = amount !== null && !Number.isNaN(amount) && amount > 0 ? amount : null;
-  const price = priceLabel({ price_visible: form.priceVisible, price_amount: validAmount, price_period: form.pricePeriod });
+  const listing: Listing = {
+    id: 'preview', title: form.title.trim() || 'Your title', property_type: form.type ?? 'room', area: form.area,
+    price_visible: form.priceVisible, price_amount: validAmount, price_period: form.pricePeriod,
+    availability_status: form.availability, photos: [], created_at: '', updated_at: '',
+    amenities: rows.filter((row) => form.amenityIds.includes(row.id)).map((row) => row.name),
+  };
   return (
     <View style={styles.group}>
       <ThemedText type="smallBold">How students will see it</ThemedText>
-      <View style={[styles.preview, { borderColor: theme.border }]}>
-        <View style={[styles.previewPhoto, { backgroundColor: theme.backgroundElement }]}>
-          {form.photos[0] ? <Image source={{ uri: form.photos[0].uri }} style={StyleSheet.absoluteFill} contentFit="cover" /> : <Icon name="photo" size={24} color="textSecondary" />}
-        </View>
-        <View style={styles.previewBody}>
-          <ThemedText type="section">{price}</ThemedText>
-          <ThemedText type="smallBold" numberOfLines={1}>{form.title.trim() || 'Your title'}</ThemedText>
-          <ThemedText type="caption" themeColor="textSecondary">
-            {form.type ? propertyTypeLabel(form.type) : 'Type'}{form.area.trim() ? ` · ${form.area.trim()}` : ''}
-          </ThemedText>
-        </View>
-      </View>
+      <View style={styles.preview}><ListingCard listing={listing} link={false} coverUri={form.photos[0]?.uri} /></View>
     </View>
   );
 }
@@ -284,12 +311,14 @@ function DraftSaved({ title, onKeepEditing }: { title: string; onKeepEditing: ()
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   group: { gap: Spacing.two },
-  stepHead: { gap: Spacing.one },
-  bar: { height: 4, marginHorizontal: Spacing.three, borderRadius: 2, overflow: 'hidden' },
-  barFill: { height: '100%' },
-  preview: { borderWidth: 1, borderRadius: Radius.lg, overflow: 'hidden' },
-  previewPhoto: { aspectRatio: 2, alignItems: 'center', justifyContent: 'center' },
-  previewBody: { padding: Spacing.three, gap: 2 },
+  bold: { fontWeight: 700 },
+  stepHead: { gap: Spacing.three },
+  pageTitle: { fontWeight: 800 },
+  steps: { flexDirection: 'row', gap: Spacing.two },
+  stepItem: { flex: 1, minWidth: 0, gap: Spacing.one },
+  stepBar: { height: 8, borderRadius: 4 },
+  card: { borderWidth: 1, borderRadius: Radius.card, padding: Spacing.four, gap: Spacing.four },
+  preview: { width: '100%', maxWidth: 360 },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, minHeight: 52 },
   publishedPhoto: { width: '100%', aspectRatio: 2, borderRadius: Radius.lg },
 });

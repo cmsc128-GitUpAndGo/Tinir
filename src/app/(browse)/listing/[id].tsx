@@ -13,13 +13,14 @@ import { ListingBookmark } from '@/components/listing-bookmark';
 import { PhotoGallery } from '@/components/photo-gallery';
 import { AppHeader, goBack, Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { Icon } from '@/components/ui/icon';
+import { amenityIcon, Icon } from '@/components/ui/icon';
 import { EmptyState, ListRow } from '@/components/ui/parts';
 import { useToast } from '@/components/ui/toast';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing, WideContentWidth } from '@/constants/theme';
 import { useChromeInsets, WEB_TOP_BAR_HEIGHT } from '@/hooks/use-chrome-insets';
 import { useListingDetail } from '@/hooks/use-listing-detail';
 import { useTheme } from '@/hooks/use-theme';
+import { useWindowWidth } from '@/hooks/use-window-width';
 import { useSession } from '@/lib/supabase/session-provider';
 import { useViewer } from '@/lib/viewer-provider';
 import type { ListingDetail } from '@/services/contracts';
@@ -63,6 +64,9 @@ function ListingDetails({ id }: { id: string | undefined }) {
   );
 }
 
+/** From this width on web, the listing uses the wireframes' three-column layout. */
+const WIDE_DETAIL_FROM = 1024;
+
 /** Opens a web page: a new tab on web, the in-app browser on native. */
 async function openExternal(url: string) {
   if (Platform.OS === 'web') window.open(url, '_blank', 'noopener,noreferrer');
@@ -104,21 +108,70 @@ async function share(listing: ListingDetail, notify: (message: string) => void) 
 function ListingBody({ listing }: { listing: ListingDetail }) {
   const insets = useSafeAreaInsets();
   const chrome = useChromeInsets();
+  const width = useWindowWidth();
   const { viewer } = useViewer();
   const hasInquiryBar = viewer.kind !== 'loading' && !(viewer.kind === 'member' && viewer.profile.role === 'owner');
   const { toast, show } = useToast(0);
   const notify = useCallback((message: string, undo?: () => void) => show({ message, action: undo ? { label: 'Undo', onPress: undo } : undefined }), [show]);
   // On wide web the tab bar sits over the top of the page, so the photo starts below it.
   const underTopBar = Platform.OS === 'web' && chrome.top === WEB_TOP_BAR_HEIGHT;
+  // The wireframes' three columns: photos, details, then availability and actions.
+  const wide = underTopBar && width >= WIDE_DETAIL_FROM;
   const overlayTop = underTopBar ? Spacing.two : insets.top + Spacing.two;
-  const full = listing.availability_status === 'full';
-  const slots = listing.available_slots;
-  const shown = listing.price_visible && typeof listing.price_amount === 'number';
-  const [amount, period] = shown ? priceLabel(listing).split(' / ') : [priceLabel(listing), ''];
-  const map = mapUrl(listing);
   const confirmed = formatDate(listing.last_confirmed_at) || formatDate(listing.updated_at);
   const description = listing.description.trim();
   const rules = listing.house_rules.trim();
+  const actions = (
+    <View style={[styles.overlay, styles.overlayRight, { top: overlayTop }]}>
+      <IconButton icon="share" label="Share this listing" tone="photo" onPress={() => void share(listing, notify)} />
+      <ListingBookmark listingId={listing.id} notify={notify} />
+    </View>
+  );
+  const details = (
+    <>
+      <Summary listing={listing} />
+      {/* In one column, whether there is space comes before the description; wide screens show it at the side. */}
+      {wide ? null : <AvailabilityCard listing={listing} confirmed={confirmed} />}
+      {listing.amenities.length ? (
+        <Section title="Amenities">
+          <View style={styles.amenities}>
+            {listing.amenities.map((name) => <AmenityTile key={name} label={name} />)}
+          </View>
+        </Section>
+      ) : null}
+      {description ? <Section title="Description"><ThemedText selectable>{description}</ThemedText></Section> : null}
+      {rules ? <Section title="House rules"><ThemedText selectable>{rules}</ThemedText></Section> : null}
+      <LocationSection listing={listing} />
+    </>
+  );
+
+  if (wide) {
+    return (
+      <View style={styles.flex}>
+        <Stack.Screen options={{ title: listing.title }} />
+        <Screen pageTitle={listing.title} width={WideContentWidth}>
+          <Pressable accessibilityRole="link" onPress={() => goBack('/')} style={({ pressed }) => [styles.backLink, pressed && styles.pressed]}>
+            <Icon name="back" size={18} color="primary" />
+            <ThemedText type="linkPrimary">Back to browsing</ThemedText>
+          </Pressable>
+          <View style={styles.columns}>
+            <View style={styles.photoColumn}>
+              <View style={styles.rounded}>
+                <PhotoGallery photos={listing.photos} title={listing.title} height={380} overlay={actions} />
+              </View>
+            </View>
+            <View style={styles.detailColumn}>{details}</View>
+            <View style={styles.sideColumn}>
+              <AvailabilityCard listing={listing} confirmed={confirmed} />
+              {hasInquiryBar ? <InquiryBar listing={listing} notify={notify} panel /> : null}
+              <OwnerContact listing={listing} />
+            </View>
+          </View>
+        </Screen>
+        {toast ? <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { bottom: chrome.bottom }]}>{toast}</View> : null}
+      </View>
+    );
+  }
 
   return (
     <View style={styles.flex}>
@@ -127,54 +180,14 @@ function ListingBody({ listing }: { listing: ListingDetail }) {
         <PhotoGallery photos={listing.photos} title={listing.title} overlay={(
           <>
             <View style={[styles.overlay, styles.overlayLeft, { top: overlayTop }]}>
-              <IconButton icon="back" label="Back" tone="overlay" onPress={() => goBack('/')} />
+              <IconButton icon="back" label="Back" tone="photo" onPress={() => goBack('/')} />
             </View>
-            <View style={[styles.overlay, styles.overlayRight, { top: overlayTop }]}>
-              <IconButton icon="share" label="Share this listing" tone="overlay" onPress={() => void share(listing, notify)} />
-              <ListingBookmark listingId={listing.id} notify={notify} />
-            </View>
+            {actions}
           </>
         )} />
 
         <View style={styles.body}>
-          <View style={styles.summary}>
-            <ThemedText type="caption" themeColor="textSecondary" style={styles.bold}>
-              {propertyTypeLabel(listing.property_type)}{listing.area.trim() ? ` · ${listing.area.trim()}` : ''}
-            </ThemedText>
-            <ThemedText type="title" accessibilityRole="header">{listing.title}</ThemedText>
-          </View>
-
-          <FactGrid>
-            <Fact value={full ? 'Full' : 'Available'} tone={full ? 'danger' : 'success'}
-              label={full ? 'no open slots' : typeof slots === 'number' && slots > 0 ? `${slots} ${slots === 1 ? 'slot' : 'slots'} open` : 'taking inquiries'} />
-            <Fact value={amount} label={period ? `per ${period}` : 'price not shown'} />
-            <CampusDistance listing={listing} />
-            {confirmed ? <Fact value={confirmed} label="last confirmed by owner" /> : null}
-          </FactGrid>
-
-          <Section title="Location">
-            <ThemedText selectable>{listing.address}</ThemedText>
-            {map ? (
-              <Pressable accessibilityRole="link" accessibilityHint="Opens a map in your browser" onPress={() => void openExternal(map)}
-                style={({ pressed }) => [styles.inlineLink, pressed && styles.pressed]}>
-                <Icon name="map" size={16} color="primary" />
-                <ThemedText type="linkPrimary">Open in maps</ThemedText>
-              </Pressable>
-            ) : null}
-          </Section>
-
-          {description ? <Section title="About this place"><ThemedText selectable>{description}</ThemedText></Section> : null}
-
-          {listing.amenities.length ? (
-            <Section title="Amenities">
-              <View style={styles.chips}>
-                {listing.amenities.map((name) => <Chip key={name} label={name} />)}
-              </View>
-            </Section>
-          ) : null}
-
-          {rules ? <Section title="House rules"><ThemedText selectable>{rules}</ThemedText></Section> : null}
-
+          {details}
           <OwnerContact listing={listing} />
         </View>
       </Screen>
@@ -183,11 +196,76 @@ function ListingBody({ listing }: { listing: ListingDetail }) {
   );
 }
 
-function Chip({ label }: { label: string }) {
+/** Title, area, price and type, as in the wireframes' listing header. */
+function Summary({ listing }: { listing: ListingDetail }) {
+  const theme = useTheme();
+  const shown = listing.price_visible && typeof listing.price_amount === 'number';
+  const [amount, period] = shown ? priceLabel(listing).split(' / ') : [priceLabel(listing), ''];
+  const area = listing.area.trim();
+  return (
+    <View style={styles.summary}>
+      <ThemedText type="title" accessibilityRole="header">{listing.title}</ThemedText>
+      {area ? (
+        <View style={styles.inline}>
+          <Icon name="pin" size={18} color="primary" />
+          <ThemedText type="small" themeColor="textSecondary">{area}</ThemedText>
+        </View>
+      ) : null}
+      <View style={styles.priceRow}>
+        <ThemedText type={shown ? 'title' : 'section'} themeColor="primary" style={styles.price}>
+          {amount}
+          {period ? <ThemedText type="small" themeColor="textSecondary"> / {period.toUpperCase()}</ThemedText> : null}
+        </ThemedText>
+        <View style={[styles.pill, { backgroundColor: theme.accent }]}>
+          <ThemedText type="smallBold" themeColor="primary">{propertyTypeLabel(listing.property_type)}</ThemedText>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** Availability, campus distance and the owner's last confirmation, in the green side card. */
+function AvailabilityCard({ listing, confirmed }: { listing: ListingDetail; confirmed: string }) {
+  const theme = useTheme();
+  const full = listing.availability_status === 'full';
+  const slots = listing.available_slots;
+  return (
+    <View style={[styles.sideCard, { backgroundColor: theme.tint }]}>
+      <FactGrid>
+        <Fact value={full ? 'Full' : 'Available'} tone={full ? 'danger' : 'success'}
+          label={full ? 'no open slots' : typeof slots === 'number' && slots > 0 ? `${slots} ${slots === 1 ? 'slot' : 'slots'} open` : 'taking inquiries'} />
+        <CampusDistance listing={listing} />
+        {confirmed ? <Fact value={confirmed} label="last confirmed by owner" /> : null}
+      </FactGrid>
+    </View>
+  );
+}
+
+function LocationSection({ listing }: { listing: ListingDetail }) {
+  const map = mapUrl(listing);
+  return (
+    <Section title="Location">
+      <ThemedText selectable>{listing.address}</ThemedText>
+      {map ? (
+        <Pressable accessibilityRole="link" accessibilityHint="Opens a map in your browser" onPress={() => void openExternal(map)}
+          style={({ pressed }) => [styles.inlineLink, pressed && styles.pressed]}>
+          <Icon name="map" size={16} color="primary" />
+          <ThemedText type="linkPrimary">Open in maps</ThemedText>
+        </Pressable>
+      ) : null}
+    </Section>
+  );
+}
+
+/** An amenity as the wireframes draw it: an icon in a circle over its name. */
+function AmenityTile({ label }: { label: string }) {
   const theme = useTheme();
   return (
-    <View style={[styles.chip, { borderColor: theme.border }]}>
-      <ThemedText type="small">{label}</ThemedText>
+    <View style={styles.amenity}>
+      <View style={[styles.amenityIcon, { backgroundColor: theme.backgroundSelected }]}>
+        <Icon name={amenityIcon(label)} size={22} color="text" />
+      </View>
+      <ThemedText type="caption" style={styles.center}>{label}</ThemedText>
     </View>
   );
 }
@@ -256,16 +334,29 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   bold: { fontWeight: 700 },
+  center: { textAlign: 'center' },
   message: { alignItems: 'center', paddingVertical: Spacing.six },
   overlay: { position: 'absolute', flexDirection: 'row', gap: Spacing.two },
   overlayLeft: { left: Spacing.three },
   overlayRight: { right: Spacing.three },
   body: { paddingHorizontal: Spacing.three, gap: Spacing.four },
   summary: { gap: Spacing.one },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  priceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Spacing.three, rowGap: Spacing.one, marginTop: Spacing.one },
+  price: { fontWeight: 800 },
+  pill: { paddingHorizontal: Spacing.three, paddingVertical: Spacing.one, borderRadius: Radius.pill, minWidth: 88, alignItems: 'center' },
   section: { gap: Spacing.two },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  chip: { paddingHorizontal: Spacing.three, paddingVertical: Spacing.one + 2, borderRadius: 999, borderWidth: 1 },
+  amenities: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
+  amenity: { width: 84, alignItems: 'center', gap: Spacing.one },
+  amenityIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   inlineLink: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one, minHeight: 44, alignSelf: 'flex-start' },
   pressed: { opacity: 0.7 },
   locked: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  backLink: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one, minHeight: 44, alignSelf: 'flex-start' },
+  columns: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.five },
+  photoColumn: { flex: 1.2, minWidth: 0 },
+  rounded: { borderRadius: Radius.card, overflow: 'hidden' },
+  detailColumn: { flex: 1, minWidth: 0, gap: Spacing.four },
+  sideColumn: { width: 300, gap: Spacing.three },
+  sideCard: { borderRadius: Radius.lg, padding: Spacing.three, gap: Spacing.two },
 });

@@ -1,12 +1,16 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { ListingCard } from '@/components/listing-card';
 import { PagedList } from '@/components/paged-list';
-import { ScreenTitle } from '@/components/screen';
 import { SearchPanel } from '@/components/search-panel';
+import { ThemedText } from '@/components/themed-text';
 import { ListingCardSkeleton } from '@/components/ui/parts';
+import { Radius, Spacing, WideContentWidth } from '@/constants/theme';
 import { useListingFeed } from '@/hooks/use-listing-feed';
+import { useTheme } from '@/hooks/use-theme';
+import { useWindowWidth } from '@/hooks/use-window-width';
 import { useViewer } from '@/lib/viewer-provider';
 import type { ListingFilters } from '@/services/contracts';
 import { listingsVersion } from '@/services/listing-changes';
@@ -69,12 +73,15 @@ export default function BrowseScreen() {
     setErrors({});
   };
   const filtered = isFiltered(applied);
+  const theme = useTheme();
+  const wide = useWindowWidth() >= 768;
 
   return (
     <PagedList
       pageTitle="Places near UPV"
       feed={feed}
       grid
+      width={WideContentWidth}
       deferOffscreenContent
       noun={filtered ? ['matching place', 'matching places'] : ['place', 'places']}
       renderItem={(item, loadCover) => <ListingCard listing={item} loadCover={loadCover} />}
@@ -82,14 +89,46 @@ export default function BrowseScreen() {
       empty={filtered
         ? { icon: 'search', title: 'No places match', body: 'Try another keyword, a higher price limit, or fewer filters.', action: { label: 'Clear search and filters', onPress: clearAll } }
         : { icon: 'home', title: 'No places listed yet', body: 'Check back soon. Owners are still adding places.' }}
-      header={
-        <>
-          <ScreenTitle title="Places near UPV"
-            subtitle={guest ? 'Bedspaces, rooms, and apartments. No account needed to browse.' : undefined} />
-          <SearchPanel form={form} applied={applied} errors={errors}
-            onChange={(patch) => setForm((current) => ({ ...current, ...patch }))} onClearFilters={clearFilters} />
-        </>
-      }
+      hero={(
+        <View style={[styles.hero, { backgroundColor: theme.tint, borderBottomColor: theme.accent }]}>
+          <View style={styles.heroInner}>
+            <ThemedText type="title" themeColor="primary" accessibilityRole="header" style={[styles.heroTitle, wide && styles.heroTitleWide]}>
+              Find your perfect stay in Miagao.
+            </ThemedText>
+            <ThemedText themeColor="text" style={styles.heroBody}>
+              {guest
+                ? 'Discover safe, affordable, and convenient student accommodations near UPV. No account needed to browse.'
+                : 'Discover safe, affordable, and convenient student accommodations near UPV.'}
+            </ThemedText>
+            <View style={[styles.searchCard, { backgroundColor: theme.background, shadowColor: theme.text }]}>
+              <SearchPanel form={form} applied={applied} errors={errors}
+                onChange={(patch) => setForm((current) => ({ ...current, ...patch }))} onClearFilters={clearFilters} />
+            </View>
+          </View>
+        </View>
+      )}
+      header={(
+        <View style={styles.sectionHead}>
+          <ThemedText type="subtitle" accessibilityRole="header" style={styles.sectionTitle}>{filtered ? 'Search results' : 'Latest listings'}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {filtered ? 'Places that match your search and filters.' : 'Bedspaces, rooms, and apartments near UPV Miagao.'}
+          </ThemedText>
+        </View>
+      )}
     />
   );
 }
+
+const styles = StyleSheet.create({
+  hero: { width: '100%', borderBottomWidth: 4, paddingVertical: Spacing.five },
+  heroInner: { width: '100%', maxWidth: WideContentWidth, alignSelf: 'center', paddingHorizontal: Spacing.three, gap: Spacing.two },
+  heroTitle: { fontWeight: 800, maxWidth: 560 },
+  heroTitleWide: { fontSize: 40, lineHeight: 46 },
+  heroBody: { maxWidth: 560 },
+  searchCard: {
+    marginTop: Spacing.three, maxWidth: 680, borderRadius: Radius.card, padding: Spacing.three,
+    shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2,
+  },
+  sectionHead: { gap: 2, paddingTop: Spacing.two },
+  sectionTitle: { fontWeight: 800 },
+});

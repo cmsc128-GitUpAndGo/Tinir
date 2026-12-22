@@ -2,7 +2,7 @@ import { router, useIsFocused, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 
 import { IconButton } from '@/components/form';
-import { useTheme } from '@/hooks/use-theme';
+import { Colors } from '@/constants/theme';
 import { useViewer } from '@/lib/viewer-provider';
 import { access } from '@/services/access';
 import { savedListings } from '@/services/backend';
@@ -22,10 +22,10 @@ export function ListingBookmark({ listingId, notify }: { listingId: string; noti
   if (!permission.allowed) {
     if (permission.reason === 'login') {
       const here = `/listing/${listingId}` as Href;
-      return <IconButton icon="saved" tone="overlay" label="Log in to save this listing" onPress={() => router.push(withReturnPath('/auth/login', here))} />;
+      return <IconButton icon="saved" tone="photo" label="Log in to save this listing" onPress={() => router.push(withReturnPath('/auth/login', here))} />;
     }
     if (permission.reason === 'unverified') {
-      return <IconButton icon="saved" tone="overlay" label="Verify your email to save listings" onPress={() => router.push('/account')} />;
+      return <IconButton icon="saved" tone="photo" label="Verify your email to save listings" onPress={() => router.push('/account')} />;
     }
     return null;
   }
@@ -34,7 +34,6 @@ export function ListingBookmark({ listingId, notify }: { listingId: string; noti
 }
 
 function BookmarkControl({ listingId, notify }: { listingId: string; notify: Notify }) {
-  const theme = useTheme();
   const focused = useIsFocused();
   const [saved, setSaved] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -72,11 +71,11 @@ function BookmarkControl({ listingId, notify }: { listingId: string; notify: Not
   }
 
   if (saved === null) {
-    return <IconButton icon="saved" tone="overlay" label="Checking whether this listing is saved. Tap to try again" onPress={() => setAttempt((value) => value + 1)} />;
+    return <IconButton icon="saved" tone="photo" label="Checking whether this listing is saved. Tap to try again" onPress={() => setAttempt((value) => value + 1)} />;
   }
   return (
-    <IconButton icon={saved ? 'savedOn' : 'saved'} tone="overlay" selected={saved} disabled={busy}
-      iconColor={saved ? theme.saved : undefined}
+    <IconButton icon={saved ? 'savedOn' : 'saved'} tone="photo" selected={saved} disabled={busy}
+      iconColor={saved ? Colors.light.saved : undefined}
       label={saved ? 'Saved. Remove from saved' : 'Save listing'} onPress={() => void write(!saved)} />
   );
 }

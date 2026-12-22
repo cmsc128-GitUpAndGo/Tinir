@@ -44,6 +44,26 @@ const ICONS = {
   refresh: { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' },
   map: { ios: 'map', android: 'map', web: 'map' },
   view: { ios: 'eye', android: 'visibility', web: 'visibility' },
+  arrowRight: { ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_forward' },
+  verified: { ios: 'checkmark.seal', android: 'verified', web: 'verified' },
+  walk: { ios: 'figure.walk', android: 'directions_walk', web: 'directions_walk' },
+  bookmark: { ios: 'bookmark', android: 'bookmark', web: 'bookmark' },
+  student: { ios: 'book', android: 'menu_book', web: 'menu_book' },
+  building: { ios: 'building.2', android: 'apartment', web: 'apartment' },
+  warning: { ios: 'exclamationmark.triangle', android: 'warning', web: 'warning' },
+  draft: { ios: 'pencil', android: 'edit', web: 'edit' },
+  // Amenities, matched by name in amenityIcon().
+  wifi: { ios: 'wifi', android: 'wifi', web: 'wifi' },
+  aircon: { ios: 'snowflake', android: 'ac_unit', web: 'ac_unit' },
+  bathroom: { ios: 'shower', android: 'shower', web: 'shower' },
+  kitchen: { ios: 'fork.knife', android: 'skillet', web: 'skillet' },
+  laundry: { ios: 'washer', android: 'local_laundry_service', web: 'local_laundry_service' },
+  parking: { ios: 'car', android: 'local_parking', web: 'local_parking' },
+  study: { ios: 'books.vertical', android: 'auto_stories', web: 'auto_stories' },
+  water: { ios: 'drop', android: 'water_drop', web: 'water_drop' },
+  electricity: { ios: 'bolt', android: 'bolt', web: 'bolt' },
+  cctv: { ios: 'video', android: 'videocam', web: 'videocam' },
+  amenity: { ios: 'sparkles', android: 'check_circle', web: 'check_circle' },
 } satisfies Record<string, SymbolName>;
 
 export type IconName = keyof typeof ICONS;
@@ -69,4 +89,22 @@ export function Icon({ name, size = 20, color = 'text', tint, style }: {
       importantForAccessibility="no-hide-descendants"
     />
   );
+}
+
+const AMENITY_ICONS: [RegExp, IconName][] = [
+  [/wi-?fi|internet/i, 'wifi'],
+  [/air ?con|aircon/i, 'aircon'],
+  [/bath|cr\b|toilet|shower/i, 'bathroom'],
+  [/kitchen|cook/i, 'kitchen'],
+  [/laundry|wash/i, 'laundry'],
+  [/parking|garage/i, 'parking'],
+  [/study|desk/i, 'study'],
+  [/water/i, 'water'],
+  [/electric|power/i, 'electricity'],
+  [/cctv|security|camera/i, 'cctv'],
+];
+
+/** The icon for an amenity name from the catalog, with a generic check for names it doesn't know. */
+export function amenityIcon(name: string): IconName {
+  return AMENITY_ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? 'amenity';
 }

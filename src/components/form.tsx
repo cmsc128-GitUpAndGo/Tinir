@@ -6,7 +6,7 @@ import {
 
 import { ThemedText } from '@/components/themed-text';
 import { Icon, type IconName } from '@/components/ui/icon';
-import { Radius, Spacing, TouchTarget } from '@/constants/theme';
+import { Colors, Radius, Spacing, TouchTarget } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type FieldProps = Omit<TextInputProps, 'style'> & {
@@ -236,18 +236,21 @@ export function Button({ label, onPress, busy, disabled, variant = 'primary', ic
   );
 }
 
-/** A round icon-only button. `label` is what screen readers announce. */
+/**
+ * A round icon-only button. `label` is what screen readers announce. On photos, `photo` is the wireframes' white
+ * circle for a listing's own actions, and `overlay` is the dark one for moving between or removing photos.
+ */
 export function IconButton({ icon, label, onPress, tone = 'surface', size = 40, iconColor, disabled, selected }: {
-  icon: IconName; label: string; onPress: () => void; tone?: 'surface' | 'overlay' | 'plain'; size?: number;
+  icon: IconName; label: string; onPress: () => void; tone?: 'surface' | 'overlay' | 'photo' | 'plain'; size?: number;
   iconColor?: string; disabled?: boolean; selected?: boolean;
 }) {
   const theme = useTheme();
-  const bg = tone === 'overlay' ? 'rgba(14,17,22,0.55)' : tone === 'surface' ? theme.backgroundElement : 'transparent';
+  const bg = tone === 'overlay' ? 'rgba(14,17,22,0.55)' : tone === 'photo' ? '#FFFFFF' : tone === 'surface' ? theme.backgroundElement : 'transparent';
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: Boolean(disabled), selected }}
       disabled={disabled} onPress={onPress} hitSlop={Math.max(0, (TouchTarget - size) / 2)}
       style={({ pressed }) => [styles.iconButton, { width: size, height: size, borderRadius: size / 2, backgroundColor: bg }, (pressed || disabled) && styles.dimmed]}>
-      <Icon name={icon} size={Math.round(size * 0.5)} tint={iconColor ?? (tone === 'overlay' ? '#FFFFFF' : theme.text)} />
+      <Icon name={icon} size={Math.round(size * 0.5)} tint={iconColor ?? (tone === 'overlay' ? '#FFFFFF' : tone === 'photo' ? Colors.light.primary : theme.text)} />
     </Pressable>
   );
 }

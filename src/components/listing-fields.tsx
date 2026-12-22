@@ -7,8 +7,9 @@ import { FilterChip } from '@/components/filter-chip';
 import { Button, Checkbox, Choice, Segmented, TextField, ToggleRow } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { Icon } from '@/components/ui/icon';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useAmenities } from '@/hooks/use-amenities';
+import { useTheme } from '@/hooks/use-theme';
 import type { PropertyType } from '@/services/contracts';
 import { formatCoordinates, LIMITS, parseLocation, type ListingErrors, type ListingForm } from '@/services/listing-form';
 import { mapUrl } from '@/services/listing-format';
@@ -40,11 +41,16 @@ export function BasicsFields({ form, errors, set, busy, amenities }: BasicsField
         hint="Students see this first." placeholder="e.g. Quiet room near the UPV gate" maxLength={LIMITS.title} editable={!busy} />
       <View style={styles.group} accessibilityRole="radiogroup" accessibilityLabel="Property type">
         <ThemedText type="smallBold">Property type</ThemedText>
-        {TYPES.map((type) => (
-          <Choice key={type.value} label={type.label} description={type.description} selected={form.type === type.value}
-            disabled={busy} onPress={() => set('type', type.value)} />
-        ))}
-        {errors.type ? <ThemedText type="caption" themeColor="danger">{errors.type}</ThemedText> : null}
+        <View style={styles.options}>
+          {TYPES.map((type) => (
+            <TypeOption key={type.value} label={type.label} description={type.description} selected={form.type === type.value}
+              error={Boolean(errors.type)} disabled={busy} onPress={() => set('type', type.value)} />
+          ))}
+        </View>
+        {errors.type ? <ThemedText type="caption" themeColor="danger">{errors.type}</ThemedText>
+          : <ThemedText type="caption" themeColor="textSecondary">
+            {TYPES.find((type) => type.value === form.type)?.description ?? 'Choose the kind of space students would rent.'}
+          </ThemedText>}
       </View>
       <TextField label="Description" value={form.description} onChangeText={(v) => set('description', v)} error={errors.description}
         optional multiline maxLength={LIMITS.description} editable={!busy} placeholder="What’s the place like? What’s nearby?" />
@@ -56,6 +62,24 @@ export function BasicsFields({ form, errors, set, busy, amenities }: BasicsField
         <AmenitiesLoader selected={form.amenityIds} disabled={busy} onToggle={onToggleAmenity} />
       )}
     </>
+  );
+}
+
+/** One property type, drawn as the wireframes' outlined option button. */
+function TypeOption({ label, description, selected, error, disabled, onPress }: {
+  label: string; description: string; selected: boolean; error: boolean; disabled?: boolean; onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: Boolean(disabled) }}
+      accessibilityLabel={`${label}. ${description}`} disabled={disabled} onPress={onPress}
+      style={({ pressed }) => [
+        styles.option,
+        { borderColor: selected ? theme.primary : error ? theme.danger : theme.border, backgroundColor: selected ? theme.tint : theme.background },
+        pressed && styles.pressed,
+      ]}>
+      <ThemedText type="smallBold" themeColor={selected ? 'primary' : 'text'}>{label}</ThemedText>
+    </Pressable>
   );
 }
 
@@ -288,6 +312,11 @@ function AmenitiesView({ amenities, selected, onToggle, disabled }: {
 const styles = StyleSheet.create({
   group: { gap: Spacing.two },
   chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
+  options: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  option: {
+    flexGrow: 1, flexBasis: 120, minHeight: 48, borderWidth: 2, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center',
+    paddingHorizontal: Spacing.three,
+  },
   link: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one, minHeight: 44, alignSelf: 'flex-start' },
   pressed: { opacity: 0.7 },
 });

@@ -10,10 +10,11 @@ import { RoleGate } from '@/components/role-gate';
 import { ActionBar, AppHeader, goBack, Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Icon } from '@/components/ui/icon';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { EmptyState, Tag } from '@/components/ui/parts';
 import { Sheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
-import { FormWidth, Radius, Spacing } from '@/constants/theme';
+import { FormWidth, ListingFormWidth, Radius, Spacing } from '@/constants/theme';
 import { useAmenities } from '@/hooks/use-amenities';
 import { useChromeInsets } from '@/hooks/use-chrome-insets';
 import { usePhotoUrl } from '@/hooks/use-photo-url';
@@ -125,6 +126,7 @@ function Editor({ listing, amenities, amenityIds, onChange }: {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [archiving, setArchiving] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
 
   const set = <K extends keyof ListingForm>(key: K, value: ListingForm[K]) => {
     setDirty(true);
@@ -172,6 +174,12 @@ function Editor({ listing, amenities, amenityIds, onChange }: {
     }
   };
 
+  /** Asks before a draft goes live; missing details are pointed out first, without asking. */
+  const askPublish = () => {
+    if (validateListing(form, { existingPhotos: listing.photos.length }).ok) setConfirmPublish(true);
+    else void run('publish');
+  };
+
   const archive = async () => {
     setBusy('archive');
     try {
@@ -193,17 +201,18 @@ function Editor({ listing, amenities, amenityIds, onChange }: {
     <View style={styles.flex}>
       <Screen
         pageTitle={`Edit ${listing.title}`}
-        width={FormWidth}
-        header={<AppHeader title="Edit listing" back={() => goBack('/my-listings')} backLabel="Back to my listings"
+        width={ListingFormWidth}
+        canvas
+        header={<AppHeader back={() => goBack('/my-listings')} backLabel="Back to my listings"
           right={listing.status === 'published' ? (
             <IconButton icon="view" tone="plain" label="See it as students do" onPress={() => router.push(`/listing/${listing.id}`)} />
           ) : undefined} />}
         footer={archived ? undefined : (
-          <ActionBar>
+          <ActionBar width={ListingFormWidth}>
             {draft ? (
               <>
-                <View style={styles.flex}><Button variant="secondary" label="Save draft" busy={busy === 'save'} disabled={actionsDisabled} onPress={() => void run('save')} /></View>
-                <View style={styles.flex}><Button label="Publish" busy={busy === 'publish'} disabled={actionsDisabled} onPress={() => void run('publish')} /></View>
+                <View style={styles.flex}><Button variant="secondary" label="Save as draft" busy={busy === 'save'} disabled={actionsDisabled} onPress={() => void run('save')} /></View>
+                <View style={styles.flex}><Button label="Publish" busy={busy === 'publish'} disabled={actionsDisabled} onPress={askPublish} /></View>
               </>
             ) : (
               <View style={styles.flex}><Button label={dirty ? 'Save changes' : 'Saved'} busy={busy === 'save'} disabled={actionsDisabled || !dirty} onPress={() => void run('save')} /></View>
@@ -211,8 +220,11 @@ function Editor({ listing, amenities, amenityIds, onChange }: {
           </ActionBar>
         )}>
         <View style={styles.summary}>
-          <Tag label={listing.status === 'published' ? 'Published' : draft ? 'Draft' : 'Taken down'} tone={listing.status === 'published' ? 'success' : 'neutral'} />
-          <ThemedText type="title" accessibilityRole="header">{listing.title}</ThemedText>
+          <ThemedText type="title" themeColor="primary" accessibilityRole="header" style={styles.pageTitle}>Edit listing</ThemedText>
+          <View style={styles.name}>
+            <ThemedText type="section" style={styles.shrink}>{listing.title}</ThemedText>
+            <Tag label={listing.status === 'published' ? 'Active' : draft ? 'Draft' : 'Taken down'} tone={listing.status === 'published' ? 'success' : 'neutral'} />
+          </View>
         </View>
         {archived ? <Notice tone="info">This listing was taken down. Students can’t see it, and it can’t be changed or put back up.</Notice> : null}
         {error ? <Notice tone="error">{error}</Notice> : null}
@@ -245,6 +257,12 @@ function Editor({ listing, amenities, amenityIds, onChange }: {
         ) : null}
       </Screen>
       {toast}
+
+      <ConfirmDialog visible={confirmPublish} icon="check" title="Ready to publish your listing?"
+        body="Your changes are saved first. Once published, students can find and inquire about this listing right away. You can edit it or take it down later."
+        secondary={{ label: 'Go back', onPress: () => setConfirmPublish(false) }}
+        primary={{ label: 'Yes, publish', onPress: () => { setConfirmPublish(false); void run('publish'); } }}
+        onClose={() => setConfirmPublish(false)} />
 
       <Sheet visible={archiving} title={`Take down “${listing.title}”?`} onClose={() => setArchiving(false)} busy={busy === 'archive'}
         footer={(
@@ -418,10 +436,12 @@ function AddTile({ onPress, disabled, busy }: { onPress: () => void; disabled: b
   );
 }
 
+/** One group of fields in a white card, like a step of the add-listing wizard. */
 function Section({ title, children }: { title: string; children: ReactNode }) {
+  const theme = useTheme();
   return (
-    <View style={styles.section}>
-      <ThemedText type="section" accessibilityRole="header">{title}</ThemedText>
+    <View style={[styles.section, { backgroundColor: theme.background, borderColor: theme.border }]}>
+      <ThemedText type="subtitle" accessibilityRole="header">{title}</ThemedText>
       {children}
     </View>
   );
@@ -431,7 +451,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   loading: { paddingVertical: Spacing.six, alignItems: 'center' },
   summary: { gap: Spacing.two },
-  section: { gap: Spacing.three },
+  section: { borderWidth: 1, borderRadius: Radius.card, padding: Spacing.four, gap: Spacing.four },
+  pageTitle: { fontWeight: 800 },
+  name: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  shrink: { flexShrink: 1 },
   group: { gap: Spacing.two },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   cell: { width: '31%', flexGrow: 1, maxWidth: 160, gap: Spacing.one },

@@ -204,11 +204,11 @@ function check(form: ListingForm, { draft, photos, existingPhotos = 0 }: CheckOp
 }
 
 /** The new-listing steps and the fields each one checks before Continue (FR9). */
-export const LISTING_STEPS: { title: string; fields: ListingField[] }[] = [
-  { title: 'About the place', fields: ['title', 'type', 'description', 'houseRules'] },
-  { title: 'Where is it?', fields: ['address', 'area', 'coordinates', 'coordinatesConfirmed'] },
-  { title: 'Price and availability', fields: ['price', 'slots'] },
-  { title: 'Photos and review', fields: ['photos'] },
+export const LISTING_STEPS: { title: string; label: string; fields: ListingField[] }[] = [
+  { title: 'About the place', label: 'Basics', fields: ['title', 'type', 'description', 'houseRules'] },
+  { title: 'Where is it?', label: 'Location', fields: ['address', 'area', 'coordinates', 'coordinatesConfirmed'] },
+  { title: 'Price and availability', label: 'Price', fields: ['price', 'slots'] },
+  { title: 'Photos and review', label: 'Photos & review', fields: ['photos'] },
 ];
 
 /** The errors that belong to one step, so Continue only stops on that step's fields. */

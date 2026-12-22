@@ -6,17 +6,16 @@ import { Platform, Pressable, StyleSheet, Switch, View, type SwitchProps } from 
 import { Button, Notice, Tabs } from '@/components/form';
 import { PagedList } from '@/components/paged-list';
 import { RoleGate } from '@/components/role-gate';
-import { ScreenTitle } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Icon } from '@/components/ui/icon';
 import { useToast } from '@/components/ui/toast';
-import { Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing, WideContentWidth } from '@/constants/theme';
 import { useChromeInsets } from '@/hooks/use-chrome-insets';
 import { useFeedOverrides } from '@/hooks/use-feed-overrides';
 import { usePagedFeed } from '@/hooks/use-listing-feed';
 import { usePhotoUrl } from '@/hooks/use-photo-url';
 import { useTheme } from '@/hooks/use-theme';
-import { listings, reminders } from '@/services/backend';
+import { inquiries, listings, reminders } from '@/services/backend';
 import type { ManagedListing } from '@/services/contracts';
 import { backendError } from '@/services/errors';
 import { markListingsChanged } from '@/services/listing-changes';
@@ -24,7 +23,7 @@ import { listingTabs, manageSummary } from '@/services/owner-listings';
 
 /** Owner-only (FR5). The server returns only listings the caller owns, including drafts and archived ones. */
 export default function MyListingsScreen() {
-  return <RoleGate area="my-listings">{(profile) => <OwnListings key={profile.id} />}</RoleGate>;
+  return <RoleGate area="my-listings">{(profile) => <OwnListings key={profile.id} name={profile.full_name} />}</RoleGate>;
 }
 
 type Tab = 'published' | 'unpublished';
@@ -35,13 +34,16 @@ const EMPTY: Record<Tab | 'none', { title: string; body: string }> = {
   unpublished: { title: 'Nothing here', body: 'Places you save to finish later, or take down, wait here.' },
 };
 
+/** Pending inquiries counted on the dashboard; more than this shows as "50+". */
+const PENDING_PAGE = 50;
+
 const WEB_SWITCH_PROPS = Platform.OS === 'web' ? ({ activeThumbColor: '#FFFFFF' } as Partial<SwitchProps>) : undefined;
 
 /**
  * FR10: the owner's listings in two tabs. Published ones carry their open/full switch; Unpublished holds drafts
  * first, then listings taken down. Tapping a row opens it to edit.
  */
-function OwnListings() {
+function OwnListings({ name }: { name: string }) {
   const feed = usePagedFeed(listings.own);
   const chrome = useChromeInsets();
   const { toast, show } = useToast(chrome.bottom);
@@ -88,6 +90,8 @@ function OwnListings() {
   return (
     <PagedList
       pageTitle="My listings"
+      canvas
+      width={WideContentWidth}
       feed={{ ...feed, items }}
       noun={tab === 'published' ? ['published listing', 'published listings'] : ['unpublished listing', 'unpublished listings']}
       renderItem={(item) => <ManageRow listing={item} updating={updatingIds.has(item.id)} onAvailable={(value) => void setAvailable(item, value)} />}
@@ -98,9 +102,12 @@ function OwnListings() {
       }}
       header={(
         <>
-          <ScreenTitle title="My listings"
-            action={<Button compact icon="add" label="New" accessibilityLabel="New listing" onPress={() => router.push('/my-listings/new')} />} />
+          <Welcome name={name} />
+          <AddListingCard />
           <ReminderBanner />
+          <Stats published={published.length} drafts={all.filter((item) => item.status === 'draft').length} complete={!feed.hasMore}
+            loading={feed.status === 'loading'} onShow={setTab} />
+          <ThemedText type="subtitle" accessibilityRole="header" style={styles.heading}>Your properties</ThemedText>
           {!none ? (
             <Tabs label="My listings" value={tab} onChange={setTab} options={[
               { value: 'published', label: 'Published', count: feed.hasMore ? undefined : published.length },
@@ -111,6 +118,79 @@ function OwnListings() {
       )}
       overlay={toast}
     />
+  );
+}
+
+/** The wireframes' greeting: "Welcome back, Lucia!" */
+function Welcome({ name }: { name: string }) {
+  const first = name.trim().split(/\s+/)[0];
+  return (
+    <View style={styles.welcome}>
+      <ThemedText type="title" themeColor="primary" accessibilityRole="header" style={styles.welcomeTitle}>
+        {first ? `Welcome back, ${first}!` : 'Welcome back!'}
+      </ThemedText>
+      <ThemedText themeColor="textSecondary">Manage your properties and keep track of student inquiries all in one place.</ThemedText>
+    </View>
+  );
+}
+
+/** The dashed "Ready to add a listing?" call to action. */
+function AddListingCard() {
+  const theme = useTheme();
+  return (
+    <View style={[styles.addCard, { backgroundColor: theme.tint, borderColor: theme.primary }]}>
+      <View style={[styles.addIcon, { backgroundColor: theme.primary }]}>
+        <Icon name="add" size={26} color="onPrimary" />
+      </View>
+      <View style={styles.addText}>
+        <ThemedText type="subtitle" themeColor="primary">Ready to add a listing?</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">The basics, where it is, the price, and a few photos. About five minutes.</ThemedText>
+      </View>
+      <Button icon="add" label="Add new listing" onPress={() => router.push('/my-listings/new')} />
+    </View>
+  );
+}
+
+/** Counts for the owner's listings and pending inquiries, each linking to where they're handled. */
+function Stats({ published, drafts, complete, loading, onShow }: {
+  published: number; drafts: number; complete: boolean; loading: boolean; onShow: (tab: Tab) => void;
+}) {
+  const [pending, setPending] = useState<number | null>(null);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    void inquiries.received({ status: 'pending', page_size: PENDING_PAGE }).then((page) => {
+      if (active) setPending(page.items.length);
+    }).catch(() => {
+      if (active) setPending(null);
+    });
+    return () => { active = false; };
+  }, []));
+  const count = (value: number) => (loading ? '–' : complete ? String(value) : `${value}+`);
+  return (
+    <View style={styles.stats}>
+      <StatCard title="Published" value={count(published)} detail="Visible to students" action="View listings" onPress={() => onShow('published')} />
+      <StatCard title="Pending inquiries" value={pending === null ? '–' : pending >= PENDING_PAGE ? `${PENDING_PAGE}+` : String(pending)}
+        detail={pending ? 'Waiting for your answer' : 'No pending inquiries right now'} action="View inquiries"
+        tone={pending ? 'warning' : undefined} onPress={() => router.navigate('/inquiries')} />
+      <StatCard title="Drafts" value={count(drafts)} detail="Only you can see these" action="Finish a draft" onPress={() => onShow('unpublished')} />
+    </View>
+  );
+}
+
+function StatCard({ title, value, detail, action, onPress, tone }: {
+  title: string; value: string; detail: string; action: string; onPress: () => void; tone?: 'warning';
+}) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.stat, { backgroundColor: theme.background, borderColor: theme.border, shadowColor: theme.text }]}>
+      <ThemedText type="section">{title}</ThemedText>
+      <ThemedText style={[styles.statValue, { color: tone ? theme.warning : theme.primary }]}>{value}</ThemedText>
+      <ThemedText type="caption" themeColor="textSecondary">{detail}</ThemedText>
+      <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.statLink, pressed && styles.pressed]}>
+        <ThemedText type="smallBold" themeColor="primary" style={styles.underline}>{action}</ThemedText>
+        <Icon name="arrowRight" size={16} color="primary" />
+      </Pressable>
+    </View>
   );
 }
 
@@ -143,10 +223,11 @@ function ManageRow({ listing, updating, onAvailable }: { listing: ManagedListing
   const { url } = usePhotoUrl(cover?.id);
   const editable = listing.status !== 'archived';
   const open = listing.availability_status === 'available';
+  const status = STATUS[listing.status];
   return (
-    <View style={[styles.row, { borderBottomColor: theme.border }]}>
+    <View style={[styles.row, { backgroundColor: theme.background, borderColor: theme.border }]}>
       <Pressable accessibilityRole={editable ? 'button' : 'text'} disabled={!editable}
-        accessibilityLabel={`${listing.title}. ${manageSummary(listing)}`} accessibilityHint={editable ? 'Opens the listing to edit' : undefined}
+        accessibilityLabel={`${listing.title}. ${status.label}. ${manageSummary(listing)}`} accessibilityHint={editable ? 'Opens the listing to edit' : undefined}
         onPress={() => router.push({ pathname: '/my-listings/[id]', params: { id: listing.id } })}
         style={({ pressed }) => [styles.rowMain, pressed && styles.pressed]}>
         <View style={[styles.thumb, { backgroundColor: theme.backgroundElement }]}>
@@ -154,8 +235,16 @@ function ManageRow({ listing, updating, onAvailable }: { listing: ManagedListing
             : <Icon name="photo" size={18} color="textSecondary" />}
         </View>
         <View style={styles.flex}>
-          <ThemedText type="smallBold" numberOfLines={1}>{listing.title}</ThemedText>
+          <View style={styles.titleRow}>
+            <ThemedText type="section" numberOfLines={1} style={styles.shrink}>{listing.title}</ThemedText>
+            <View style={[styles.status, { backgroundColor: status.tone === 'active' ? theme.accent : theme.backgroundSelected }]}>
+              <ThemedText type="caption" themeColor={status.tone === 'active' ? 'primary' : status.tone === 'draft' ? 'warning' : 'textSecondary'} style={styles.bold}>
+                {status.label}
+              </ThemedText>
+            </View>
+          </View>
           <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>{manageSummary(listing)}</ThemedText>
+          {editable ? <ThemedText type="caption" themeColor="primary" style={[styles.bold, styles.underline]}>Edit information</ThemedText> : null}
         </View>
       </Pressable>
       {listing.status === 'published' ? (
@@ -169,12 +258,41 @@ function ManageRow({ listing, updating, onAvailable }: { listing: ManagedListing
   );
 }
 
+const STATUS: Record<ManagedListing['status'], { label: string; tone: 'active' | 'draft' | 'down' }> = {
+  published: { label: 'Active', tone: 'active' },
+  draft: { label: 'Draft', tone: 'draft' },
+  archived: { label: 'Taken down', tone: 'down' },
+};
+
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0, gap: 2 },
+  shrink: { flexShrink: 1 },
+  bold: { fontWeight: 700 },
+  underline: { textDecorationLine: 'underline' },
   inline: { alignSelf: 'flex-start', marginTop: Spacing.one },
-  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, paddingVertical: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth },
-  rowMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: Spacing.three, minHeight: 56 },
+  welcome: { gap: Spacing.one },
+  welcomeTitle: { fontSize: 34, lineHeight: 40, fontWeight: 800 },
+  addCard: {
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.three, padding: Spacing.four,
+    borderRadius: Radius.card, borderWidth: 2, borderStyle: 'dashed',
+  },
+  addText: { flexGrow: 1, flexShrink: 1, flexBasis: 200, gap: 2 },
+  addIcon: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
+  stat: {
+    flexGrow: 1, flexBasis: 220, borderWidth: 1, borderRadius: Radius.card, padding: Spacing.three, gap: 2,
+    shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 1,
+  },
+  statValue: { fontSize: 40, lineHeight: 48, fontWeight: 800 },
+  statLink: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one, minHeight: 44, alignSelf: 'flex-start', marginTop: Spacing.one },
+  heading: { fontWeight: 800, marginTop: Spacing.two },
+  row: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.three, padding: Spacing.three, borderWidth: 1, borderRadius: Radius.lg,
+  },
+  rowMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: Spacing.three, minHeight: 64 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  status: { paddingHorizontal: Spacing.two + 2, paddingVertical: 2, borderRadius: Radius.pill },
   pressed: { opacity: 0.7 },
-  thumb: { width: 56, height: 56, borderRadius: Radius.sm, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  thumb: { width: 72, height: 72, borderRadius: Radius.md, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   toggle: { alignItems: 'center', gap: 2, minWidth: 52 },
 });

@@ -1,12 +1,13 @@
 import { router, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Button, TextField } from '@/components/form';
-import { ActionBar } from '@/components/screen';
+import { ActionBar as BottomBar } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Sheet } from '@/components/ui/sheet';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useViewer } from '@/lib/viewer-provider';
 import { inquiries } from '@/services/backend';
 import type { Listing } from '@/services/contracts';
@@ -22,8 +23,13 @@ export type InquiryKind = 'interest' | 'question';
  * without sending anything; unverified accounts are sent to verify. Owners answer inquiries elsewhere, so they
  * get no bar. The server rejects the same requests on its own.
  */
-export function InquiryBar({ listing, notify }: { listing: Listing; notify: (message: string) => void }) {
+export function InquiryBar({ listing, notify, panel }: {
+  listing: Listing; notify: (message: string) => void;
+  /** Draw as a card in the listing's side column on wide screens instead of a bar along the bottom. */
+  panel?: boolean;
+}) {
   const { viewer, reload } = useViewer();
+  const ActionBar = panel ? Panel : Bar;
   const here = `/listing/${listing.id}` as Href;
 
   if (viewer.kind === 'loading') return null;
@@ -60,14 +66,24 @@ export function InquiryBar({ listing, notify }: { listing: Listing; notify: (mes
       </ActionBar>
     );
   }
-  return <StudentBar listing={listing} notify={notify} />;
+  return <StudentBar listing={listing} notify={notify} panel={panel} />;
+}
+
+function Bar({ children }: { children: ReactNode }) {
+  return <BottomBar>{children}</BottomBar>;
+}
+
+function Panel({ children }: { children: ReactNode }) {
+  const theme = useTheme();
+  return <View style={[styles.panel, { borderColor: theme.border, backgroundColor: theme.background }]}>{children}</View>;
 }
 
 /**
  * A verified student confirms interest or writes a question in a sheet (FR7). A failed send keeps the typed
  * question; repeated interest is deduplicated by the server, which records the inquiry as Pending.
  */
-function StudentBar({ listing, notify }: { listing: Listing; notify: (message: string) => void }) {
+function StudentBar({ listing, notify, panel }: { listing: Listing; notify: (message: string) => void; panel?: boolean }) {
+  const ActionBar = panel ? Panel : Bar;
   const [open, setOpen] = useState<InquiryKind | null>(null);
   const [draft, setDraft] = useState('');
   const [fieldError, setFieldError] = useState<string | undefined>();
@@ -111,15 +127,20 @@ function StudentBar({ listing, notify }: { listing: Listing; notify: (message: s
               <ThemedText type="smallBold">{sent === 'interest' ? 'Interest sent' : 'Question sent'}</ThemedText>
               <ThemedText type="caption" themeColor="textSecondary">Pending. An accepted inquiry doesn’t reserve a room.</ThemedText>
             </View>
-          ) : (
+          ) : panel ? null : (
             <View style={styles.summary}>
               <ThemedText type="section">{amount}</ThemedText>
               {period ? <ThemedText type="caption" themeColor="textSecondary">per {period}</ThemedText> : null}
             </View>
           )}
-          <View style={styles.actions}>
+          <View style={[styles.actions, panel && styles.stacked]}>
             {sent ? (
-              <Button compact variant="secondary" label="View inquiries" onPress={() => router.navigate('/inquiries')} />
+              <Button compact={!panel} variant="secondary" label="View inquiries" onPress={() => router.navigate('/inquiries')} />
+            ) : panel ? (
+              <>
+                <Button label="I’m interested" icon="check" onPress={() => setOpen('interest')} />
+                <Button variant="secondary" label="Ask the owner" icon="inquiries" onPress={() => setOpen('question')} />
+              </>
             ) : (
               <>
                 <Button compact variant="secondary" label="Ask" accessibilityLabel="Ask the owner a question" onPress={() => setOpen('question')} />
@@ -168,4 +189,6 @@ const styles = StyleSheet.create({
   copy: { flexGrow: 1, flexShrink: 1, minWidth: 160 },
   summary: { flexGrow: 1, flexShrink: 1, minWidth: 120 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
+  stacked: { width: '100%', flexWrap: 'nowrap', flexDirection: 'column', alignItems: 'stretch' },
+  panel: { borderWidth: 1, borderRadius: Radius.lg, padding: Spacing.three, gap: Spacing.two },
 });

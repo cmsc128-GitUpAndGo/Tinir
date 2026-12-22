@@ -6,6 +6,7 @@ import { RoleGate } from '@/components/role-gate';
 import { ScreenTitle } from '@/components/screen';
 import { ListingCardSkeleton } from '@/components/ui/parts';
 import { useToast } from '@/components/ui/toast';
+import { WideContentWidth } from '@/constants/theme';
 import { useChromeInsets } from '@/hooks/use-chrome-insets';
 import { useFeedOverrides } from '@/hooks/use-feed-overrides';
 import { usePagedFeed } from '@/hooks/use-listing-feed';
@@ -55,6 +56,7 @@ function SavedList() {
   return (
     <PagedList
       pageTitle="Saved"
+      width={WideContentWidth}
       feed={{ ...feed, items }}
       grid
       noun={['saved place', 'saved places']}

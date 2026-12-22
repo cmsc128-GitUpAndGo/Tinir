@@ -127,6 +127,7 @@ function Editor({ listing, amenities, amenityIds, onChange }: {
   const [error, setError] = useState<string | null>(null);
   const [archiving, setArchiving] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
   const set = <K extends keyof ListingForm>(key: K, value: ListingForm[K]) => {
     setDirty(true);
@@ -174,6 +175,9 @@ function Editor({ listing, amenities, amenityIds, onChange }: {
     }
   };
 
+  /** Asks before dropping edits that haven't been saved. Photo changes are saved as they happen, so they don't count. */
+  const leave = () => (dirty ? setConfirmLeave(true) : goBack('/my-listings'));
+
   /** Asks before a draft goes live; missing details are pointed out first, without asking. */
   const askPublish = () => {
     if (validateListing(form, { existingPhotos: listing.photos.length }).ok) setConfirmPublish(true);
@@ -203,7 +207,7 @@ function Editor({ listing, amenities, amenityIds, onChange }: {
         pageTitle={`Edit ${listing.title}`}
         width={ListingFormWidth}
         canvas
-        header={<AppHeader back={() => goBack('/my-listings')} backLabel="Back to my listings"
+        header={<AppHeader back={leave} backLabel="Back to my listings"
           right={listing.status === 'published' ? (
             <IconButton icon="view" tone="plain" label="See it as students do" onPress={() => router.push(`/listing/${listing.id}`)} />
           ) : undefined} />}
@@ -257,6 +261,11 @@ function Editor({ listing, amenities, amenityIds, onChange }: {
         ) : null}
       </Screen>
       {toast}
+
+      <ConfirmDialog visible={confirmLeave} icon="warning" tone="warning" title="Leave without saving?"
+        body="Your changes to this listing haven’t been saved. If you leave now, they’ll be lost."
+        secondary={{ label: 'Leave page', onPress: () => { setConfirmLeave(false); goBack('/my-listings'); } }}
+        primary={{ label: 'Keep editing', onPress: () => setConfirmLeave(false) }} onClose={() => setConfirmLeave(false)} />
 
       <ConfirmDialog visible={confirmPublish} icon="check" title="Ready to publish your listing?"
         body="Your changes are saved first. Once published, students can find and inquire about this listing right away. You can edit it or take it down later."
